@@ -74,6 +74,33 @@ const GAMES = [
     ['Cana','Jesus turns water into wine'],
     ['Emmaus','Two disciples recognize Jesus breaking bread'],
     ['Patmos','John sees the visions of Revelation']
+  ]},
+  // Advanced-only games: every pair comes from an Advanced lesson's reading.
+  {id:'said', adv:true, t:'Who said it?', d:'Advanced: match each saying to the person who spoke it.', c:'#6a3399', pairs:[
+    ['“I will not let you go, unless you bless me”','Jacob'],
+    ['“God himself will provide the lamb”','Abraham'],
+    ['“The LORD forbid that I should give you my ancestral inheritance”','Naboth'],
+    ['“There are more with us than there are with them”','Elisha'],
+    ['“We do not know what to do, but our eyes are on you”','Jehoshaphat'],
+    ['“What is your servant, that you should look upon a dead dog such as I?”','Mephibosheth'],
+    ['“Lord, do not hold this sin against them”','Stephen'],
+    ['“Half of my possessions I will give to the poor”','Zacchaeus'],
+    ['“My soul magnifies the Lord”','Mary'],
+    ['“Master, now you are dismissing your servant in peace”','Simeon'],
+    ['“My teacher, let me see again”','Bartimaeus'],
+    ['“The Lord rebuke you!”','Michael the archangel']
+  ]},
+  {id:'signs', adv:true, t:'Signs and symbols', d:'Advanced: match each sign or symbol to what it showed.', c:'#1f6f5c', pairs:[
+    ['A bronze serpent on a pole','Whoever was bitten and looked at it lived'],
+    ['Manna','Bread from heaven the people called “What is it?”'],
+    ['The jubilee trumpet','Liberty proclaimed throughout the land'],
+    ['A sandal handed over','The nearer relative gives up his right'],
+    ['A deed sealed in an earthenware jar','Fields will again be bought in this land'],
+    ['The river flowing from the temple','Trees whose leaves are for healing'],
+    ['A stone cut out, not by human hands','Becomes a mountain that fills the whole earth'],
+    ['Wild olive shoots grafted in','Gentile believers share the rich root'],
+    ['A Lamb standing as if slaughtered','The one worthy to open the scroll'],
+    ['A woman clothed with the sun','Wears a crown of twelve stars']
   ]}
 ];
 
@@ -86,12 +113,42 @@ const today = () => ymd(new Date());
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
 
 const BOOKS = [...(window.OT || []), ...(window.NT || [])];
-BOOKS.forEach(b => { b.sec = SECS.find(s => s.id === b.s); b.l.forEach((l, i) => { l.id = b.id + '-' + (i + 1); l.book = b; l.i = i; }); });
-const LESSONS = BOOKS.flatMap(b => b.l);
-const LID = new Set(LESSONS.map(l => l.id));
+const ADVL = window.ADV || {};
+BOOKS.forEach(b => {
+  b.sec = SECS.find(s => s.id === b.s);
+  b.l.forEach((l, i) => { l.id = b.id + '-' + (i + 1); l.book = b; });
+  // Advanced lessons come after the standard ones and only show in Advanced mode.
+  b.al = ADVL[b.id] || [];
+  b.al.forEach((l, i) => { l.id = b.id + '-a' + (i + 1); l.book = b; l.adv = true; });
+});
+const ALL = BOOKS.flatMap(b => [...b.l, ...b.al]);
+const LID = new Set(ALL.map(l => l.id));
 const byBook = Object.fromEntries(BOOKS.map(b => [b.id, b]));
-const byLesson = Object.fromEntries(LESSONS.map(l => [l.id, l]));
+const byLesson = Object.fromEntries(ALL.map(l => [l.id, l]));
 const byGame = Object.fromEntries(GAMES.map(g => [g.id, g]));
+
+/* ---------- Standard / Advanced ---------- */
+const MODE_KEY = 'daily-bread-mode';
+let mode = 'std';
+try { if (localStorage.getItem(MODE_KEY) === 'adv') mode = 'adv'; } catch (e) {}
+const adv = () => mode === 'adv';
+const lessonsOf = b => adv() ? [...b.l, ...b.al] : b.l;
+const active = () => BOOKS.flatMap(lessonsOf);
+const gamesOn = () => GAMES.filter(g => !g.adv || adv());
+const sealColor = b => adv() ? '#a8740f' : b.sec.c;
+function setMode(m) {
+  if (m === mode) return;
+  mode = m;
+  try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
+  modeButtons();
+  render(false);
+}
+function modeButtons() {
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  document.documentElement.dataset.level = mode;
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+modeButtons();
 
 /* ---------- icons ---------- */
 const ICON = {
@@ -160,11 +217,11 @@ async function connect() {
 
 const isDone = id => !!S.done[id];
 const starsOf = id => (S.done[id] && S.done[id].s) || 0;
-const bookCount = b => b.l.filter(l => isDone(l.id)).length;
-const bookDone = b => bookCount(b) === b.l.length;
+const bookCount = b => lessonsOf(b).filter(l => isDone(l.id)).length;
+const bookDone = b => bookCount(b) === lessonsOf(b).length;
 const secBooks = s => BOOKS.filter(b => b.s === s.id);
 const secDone = s => secBooks(s).every(bookDone);
-const doneCount = () => Object.keys(S.done).filter(k => LID.has(k)).length;
+const doneCount = () => active().filter(l => isDone(l.id)).length;
 const xp = () => Object.entries(S.done).reduce((t, [k, v]) => t + (LID.has(k) ? 10 * v.s : 0), 0) + Object.values(S.arc).reduce((t, v) => t + 5 * v, 0);
 function addDay() { const t = today(); if (!S.days.includes(t)) S.days.push(t); }
 function streak() {
@@ -175,8 +232,8 @@ function streak() {
 function nextLesson() {
   let last = null;
   for (const [k, v] of Object.entries(S.done)) if (LID.has(k) && (!last || v.at >= last.at)) last = {k, at:v.at};
-  if (last) { const b = byLesson[last.k].book; const n = b.l.find(l => !isDone(l.id)); if (n) return n; }
-  return LESSONS.find(l => !isDone(l.id)) || null;
+  if (last) { const b = byLesson[last.k].book; const n = lessonsOf(b).find(l => !isDone(l.id)); if (n) return n; }
+  return active().find(l => !isDone(l.id)) || null;
 }
 const kind = l => l.q ? 'Quiz' : l.m ? 'Matching game' : 'Put in order';
 
@@ -216,47 +273,53 @@ function heroArt(p) {
 }
 
 function spine(b) {
-  const n = bookCount(b), done = n === b.l.length, h = Math.max(118 + b.l.length * 10, b.n.length * 9 + 56);
+  const ls = lessonsOf(b), n = bookCount(b), done = n === ls.length, h = Math.max(118 + b.l.length * 10, b.n.length * 9 + 56);
   const mark = done ? `<svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" fill="#e3a81b"/><path d="M7.5 13.5l3.5 3.5 7-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '';
-  return `<a class="spine" href="#book-${b.id}" data-name="${esc(b.n.toLowerCase())}" style="--c:${b.sec.c};--h:${h}px;--p:${Math.round(n / b.l.length * 100)}%" aria-label="${esc(b.n)}: ${n} of ${b.l.length} lessons done${done ? ', badge earned' : ''}"><i class="fill"></i>${mark}<span>${esc(b.n)}</span></a>`;
+  return `<a class="spine" href="#book-${b.id}" data-name="${esc(b.n.toLowerCase())}" style="--c:${b.sec.c};--h:${h}px;--p:${Math.round(n / ls.length * 100)}%" aria-label="${esc(b.n)}: ${n} of ${ls.length} lessons done${done ? ', badge earned' : ''}"><i class="fill"></i>${mark}<span>${esc(b.n)}</span></a>`;
 }
 
 function viewHome() {
-  const total = LESSONS.length, d = doneCount(), p = d / total, nx = nextLesson();
-  const badges = BOOKS.filter(bookDone).length;
+  const total = active().length, d = doneCount(), p = d / total, nx = nextLesson();
+  const badges = BOOKS.filter(bookDone).length, extra = BOOKS.reduce((t, b) => t + b.al.length, 0);
   const cont = nx
-    ? `<div class="cont"><small>${d ? 'Pick up where you left off' : 'Start your journey'}</small><b>${esc(nx.t)}</b><span>${esc(nx.book.n)} · ${esc(nx.r)} · ${kind(nx)}</span><a class="btn" href="#lesson-${nx.id}">${d ? 'Continue' : 'Begin with Genesis'}</a></div>`
-    : `<div class="cont"><small>Every lesson complete</small><b>You have sealed the whole Bible.</b><a class="btn" href="#arcade">Play the arcade</a></div>`;
+    ? `<div class="cont"><small>${d ? 'Pick up where you left off' : 'Start your journey'}</small><b>${esc(nx.t)}</b><span>${nx.adv ? 'Advanced · ' : ''}${esc(nx.book.n)} · ${esc(nx.r)} · ${kind(nx)}</span><a class="btn" href="#lesson-${nx.id}">${d ? 'Continue' : 'Begin with Genesis'}</a></div>`
+    : `<div class="cont"><small>Every lesson complete</small><b>You have sealed the whole Bible${adv() ? ' at the Advanced level' : ''}.</b><a class="btn" href="#arcade">Play the arcade</a></div>`;
   const shelf = ['OT', 'NT'].map(t => `<div class="testament"><h3>${t === 'OT' ? 'Old Testament' : 'New Testament'}</h3>${SECS.filter(s => s.t === t).map(s => `<div class="sec"><p>${esc(s.n)}</p><div class="shelf">${secBooks(s).map(spine).join('')}</div></div>`).join('')}</div>`).join('');
+  const level = adv()
+    ? `<p class="levelnote"><b>Advanced</b> · For readers who already know the main stories: ${extra} extra lessons on lesser-known passages, background, and how the Bible connects across its books. A book’s gold seal needs both its Standard and Advanced lessons.</p>`
+    : `<p class="levelnote"><b>Standard</b> · Made for people new to the Bible. Already know the stories? Switch to <b>Advanced</b> at the top for ${extra} deeper lessons.</p>`;
   return `<section class="hero band"><div class="wrap">
-    <div><h1>Learn the Bible one story at a time</h1>
-    <p class="lead">Read a short story from each book, play the activity that goes with it, and earn a wax seal for every book you finish.</p>
+    <div><h1>${adv() ? 'Go deeper into the Bible' : 'Learn the Bible one story at a time'}</h1>
+    <p class="lead">${adv() ? 'Study the passages behind the famous stories, see how the books speak to one another, and earn a gold seal for every book.' : 'Read a short story from each book, play the activity that goes with it, and earn a wax seal for every book you finish.'}</p>
+    ${level}
     ${cont}
-    <div class="stats"><div><b>${d}</b><span>of ${total} lessons</span></div><div><b>${badges}</b><span>of ${BOOKS.length} seals</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${xp()}</b><span>points</span></div></div></div>
+    <div class="stats"><div><b>${d}</b><span>of ${total} lessons</span></div><div><b>${badges}</b><span>of ${BOOKS.length} ${adv() ? 'gold seals' : 'seals'}</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${xp()}</b><span>points</span></div></div></div>
     <div class="art">${heroArt(p)}</div></div></section>
   <section class="band"><div class="wrap">
     <div class="shelfhead"><div><h2>Choose a book</h2><p style="margin:0;color:var(--soft)">Each book is a level. Finish its lessons to earn its seal.</p></div>
     <input class="search" id="q" type="search" placeholder="Find a book" aria-label="Find a book" autocomplete="off"></div>
     ${shelf}</div></section>
   <section class="band alt"><div class="wrap"><h2>Arcade</h2><p style="color:var(--soft)">Matching games that pull stories from across the whole Bible.</p>
-    <div class="cards">${GAMES.map(gameCard).join('')}</div></div></section>`;
+    <div class="cards">${gamesOn().map(gameCard).join('')}</div></div></section>`;
 }
 function gameCard(g) {
   const s = S.arc[g.id] || 0;
-  return `<a class="card" href="#game-${g.id}"><h3>${esc(g.t)}</h3><p>${esc(g.d)}</p>${s ? stars(s, 'best') : ''}<span class="meta">${s ? 'Play again' : 'Play'}</span></a>`;
+  return `<a class="card" href="#game-${g.id}">${g.adv ? '<span class="tag">Advanced</span>' : ''}<h3>${esc(g.t)}</h3><p>${esc(g.d)}</p>${s ? stars(s, 'best') : ''}<span class="meta">${s ? 'Play again' : 'Play'}</span></a>`;
 }
 
 function viewBook(b) {
-  const n = bookCount(b), done = n === b.l.length;
+  const ls = lessonsOf(b), n = bookCount(b), done = n === ls.length;
+  const item = l => `<li><a href="#lesson-${l.id}"><span class="dot${isDone(l.id) ? ' done' : ''}">${isDone(l.id) ? ICON.check : ICON.book}</span><span><b>${esc(l.t)}</b><small>${esc(l.r)} · ${kind(l)}</small></span>${isDone(l.id) ? stars(starsOf(l.id)) : '<span class="meta" style="color:var(--verm);font-weight:800">Start</span>'}</a></li>`;
+  const advPart = adv() && b.al.length ? `<li class="pathsep"><span class="tag">Advanced</span> Go deeper into ${esc(b.n)}</li>${b.al.map(item).join('')}` : '';
   return `<section class="bookhead band" style="--c:${b.sec.c}"><div class="wrap"><div>
     <a class="back" href="#home">← All books</a>
-    <p style="margin:0 0 6px;font-weight:700;opacity:.9">${esc(b.sec.n)} · ${b.sec.t === 'OT' ? 'Old Testament' : 'New Testament'}</p>
+    <p style="margin:0 0 6px;font-weight:700;opacity:.9">${esc(b.sec.n)} · ${b.sec.t === 'OT' ? 'Old Testament' : 'New Testament'}${adv() ? ' · Advanced' : ''}</p>
     <h1>${esc(b.n)}</h1><p class="lead" style="font-size:18px;max-width:36em">${esc(b.d)}</p>
-    <div class="bar" style="--p:${n / b.l.length * 100}%"><i></i></div>
-    <p style="margin:8px 0 0;font-weight:700">${n} of ${b.l.length} lessons · ${done ? 'Seal earned' : 'Finish every lesson to earn this seal'}</p></div>
-    <div class="sealbig">${seal(b.a, done ? '#e5482d' : b.sec.c, done)}</div></div></section>
+    <div class="bar" style="--p:${n / ls.length * 100}%"><i></i></div>
+    <p style="margin:8px 0 0;font-weight:700">${n} of ${ls.length} lessons · ${done ? (adv() ? 'Gold seal earned' : 'Seal earned') : adv() ? 'Finish every Standard and Advanced lesson to earn the gold seal' : 'Finish every lesson to earn this seal'}</p></div>
+    <div class="sealbig">${seal(b.a, done ? (adv() ? '#a8740f' : '#e5482d') : b.sec.c, done)}</div></div></section>
   <section class="band"><div class="wrap"><ol class="path" style="--c:${b.sec.c}">
-    ${b.l.map(l => `<li><a href="#lesson-${l.id}"><span class="dot${isDone(l.id) ? ' done' : ''}">${isDone(l.id) ? ICON.check : ICON.book}</span><span><b>${esc(l.t)}</b><small>${esc(l.r)} · ${kind(l)}</small></span>${isDone(l.id) ? stars(starsOf(l.id)) : '<span class="meta" style="color:var(--verm);font-weight:800">Start</span>'}</a></li>`).join('')}
+    ${b.l.map(item).join('')}${advPart}
   </ol></div></section>`;
 }
 
@@ -267,10 +330,11 @@ function nrsvLink(r) {
 
 function viewLesson(l) {
   const b = l.book;
+  const ls = l.adv && !adv() ? [...b.l, ...b.al] : lessonsOf(b);
   const media = (l.video ? `<video controls preload="metadata" src="${esc(l.video)}"></video>` : '') + (l.audio ? `<audio controls preload="metadata" src="${esc(l.audio)}"></audio>` : '');
   return `<section class="band"><div class="lesson" style="--c:${b.sec.c}">
     <a class="crumb" href="#book-${b.id}">← ${esc(b.n)}</a>
-    <p style="margin:6px 0;color:${b.sec.c};font-weight:800">Lesson ${l.i + 1} of ${b.l.length}</p>
+    <p style="margin:6px 0;color:${b.sec.c};font-weight:800">${l.adv ? '<span class="tag">Advanced</span> ' : ''}Lesson ${ls.indexOf(l) + 1} of ${ls.length}</p>
     <h1>${esc(l.t)}</h1>
     <div class="ref"><span>Read the full passage: <b>${esc(l.r)}</b></span><a href="${nrsvLink(l.r)}" target="_blank" rel="noopener">Open in the NRSV</a></div>
     ${media ? `<div class="media">${media}</div>` : ''}
@@ -285,7 +349,7 @@ function viewLesson(l) {
 
 function viewArcade() {
   return `<section class="band hero"><div class="wrap" style="display:block"><h1>Arcade</h1><p class="lead">Five quick pairs per round, drawn from across the Bible. Every round is a new mix.</p></div></section>
-  <section class="band"><div class="wrap"><div class="cards">${GAMES.map(gameCard).join('')}</div></div></section>`;
+  <section class="band"><div class="wrap"><div class="cards">${gamesOn().map(gameCard).join('')}</div>${adv() ? '' : '<p style="margin-top:18px;color:var(--soft)">Switch to <b>Advanced</b> at the top for two more games.</p>'}</div></section>`;
 }
 
 function viewGame(g) {
@@ -300,16 +364,17 @@ function viewProgress() {
     ['First steps', 'Finish one lesson', d >= 1, 'One'],
     ['Week of study', 'Study seven days in a row', streak() >= 7, '7'],
     ['Sharp mind', 'Earn three stars on 20 lessons', Object.entries(S.done).filter(([k, v]) => LID.has(k) && v.s === 3).length >= 20, '20'],
-    ['Arcade explorer', 'Play every arcade game', GAMES.every(g => S.arc[g.id]), 'Play'],
+    ['Arcade explorer', 'Play every arcade game', gamesOn().every(g => S.arc[g.id]), 'Play'],
     ['Old Testament', 'Seal every Old Testament book', BOOKS.filter(b => b.sec.t === 'OT').every(bookDone), 'OT'],
     ['New Testament', 'Seal every New Testament book', BOOKS.filter(b => b.sec.t === 'NT').every(bookDone), 'NT']
   ];
   const cal = Array.from({length:28}, (_, i) => daysAgo(27 - i)).map(x => `<i class="${S.days.includes(x) ? 'on' : ''}" title="${x}"></i>`).join('');
   return `<section class="band"><div class="wrap">
     <h1>My progress</h1>
-    <div class="kpis"><div><b>${d}</b><span>of ${LESSONS.length} lessons</span></div><div><b>${badges}</b><span>of ${BOOKS.length} book seals</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${xp()}</b><span>points</span></div></div>
+    <p style="color:var(--soft);font-weight:700">Showing the ${adv() ? 'Advanced' : 'Standard'} level. Switch at the top to see the other.</p>
+    <div class="kpis"><div><b>${d}</b><span>of ${active().length} lessons</span></div><div><b>${badges}</b><span>of ${BOOKS.length} ${adv() ? 'gold seals' : 'book seals'}</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${xp()}</b><span>points</span></div></div>
     <h2 style="margin-top:36px">By section</h2>
-    <div class="secbars">${SECS.map(s => { const ls = secBooks(s).flatMap(b => b.l), n = ls.filter(l => isDone(l.id)).length; return `<div style="--c:${s.c}"><span>${esc(s.n)}</span><span class="track" role="img" aria-label="${n} of ${ls.length} lessons"><i style="--p:${n / ls.length * 100}%"></i></span><em>${n}/${ls.length}</em></div>`; }).join('')}</div>
+    <div class="secbars">${SECS.map(s => { const ls = secBooks(s).flatMap(lessonsOf), n = ls.filter(l => isDone(l.id)).length; return `<div style="--c:${s.c}"><span>${esc(s.n)}</span><span class="track" role="img" aria-label="${n} of ${ls.length} lessons"><i style="--p:${n / ls.length * 100}%"></i></span><em>${n}/${ls.length}</em></div>`; }).join('')}</div>
     <h2 style="margin-top:36px">Last four weeks</h2>
     <div class="cal" role="img" aria-label="Days you studied in the last 28 days">${cal}</div>
   </div></section>
@@ -318,8 +383,8 @@ function viewProgress() {
     <div class="badges">${ms.map(([t, h, ok, a]) => `<div class="${ok ? 'got' : ''}" title="${esc(h)}">${seal(a, '#2343b0', ok)}<span>${esc(t)}</span></div>`).join('')}</div>
     <h2 style="margin-top:32px">Section seals</h2>
     <div class="badges">${SECS.map(s => `<div class="${secDone(s) ? 'got' : ''}">${seal(s.a, s.c, secDone(s))}<span>${esc(s.n)}</span></div>`).join('')}</div>
-    <h2 style="margin-top:32px">Book seals</h2>
-    <div class="badges">${BOOKS.map(b => `<a href="#book-${b.id}" class="${bookDone(b) ? 'got' : ''}">${seal(b.a, b.sec.c, bookDone(b))}<span>${esc(b.n)}</span></a>`).join('')}</div>
+    <h2 style="margin-top:32px">${adv() ? 'Gold book seals' : 'Book seals'}</h2>
+    <div class="badges">${BOOKS.map(b => `<a href="#book-${b.id}" class="${bookDone(b) ? 'got' : ''}">${seal(b.a, sealColor(b), bookDone(b))}<span>${esc(b.n)}</span></a>`).join('')}</div>
     <p style="margin-top:36px"><button class="btn ghost" id="reset">Reset my progress</button></p>
   </div></section>`;
 }
@@ -411,7 +476,7 @@ function finishLesson(l, score) {
   const st = starCount(score), b = l.book, sec = b.sec;
   const hadBook = bookDone(b), hadSec = secDone(sec), prev = starsOf(l.id);
   S.done[l.id] = {s:Math.max(st, prev), at:today()}; addDay(); save();
-  const nextInBook = b.l.find(x => !isDone(x.id));
+  const nextInBook = lessonsOf(b).find(x => !isDone(x.id));
   const nx = nextInBook || nextLesson();
   const el = $('#act');
   el.innerHTML = `<div class="result"><h2>${st === 3 ? 'Wonderful!' : st === 2 ? 'Well done!' : 'Lesson complete'}</h2>${stars(st)}
@@ -422,7 +487,9 @@ function finishLesson(l, score) {
   el.scrollIntoView({block:'nearest', behavior:'smooth'});
   if (!hadBook && bookDone(b)) {
     const secMsg = !hadSec && secDone(sec) ? `<p><b>You also completed the ${esc(sec.n)} section!</b></p>` : '';
-    setTimeout(() => modal(`${seal(b.a, '#e5482d', true, 'seal')}<h2 id="mtitle">${esc(b.n)} sealed</h2><p>You finished every lesson in ${esc(b.n)} and earned its seal.</p>${secMsg}`), 500);
+    setTimeout(() => modal(adv()
+      ? `${seal(b.a, '#a8740f', true, 'seal')}<h2 id="mtitle">${esc(b.n)}: gold seal</h2><p>You finished every Standard and Advanced lesson in ${esc(b.n)} and earned its gold seal.</p>${secMsg}`
+      : `${seal(b.a, '#e5482d', true, 'seal')}<h2 id="mtitle">${esc(b.n)} sealed</h2><p>You finished every lesson in ${esc(b.n)} and earned its seal.</p>${secMsg}`), 500);
   }
 }
 

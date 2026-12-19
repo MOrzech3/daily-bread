@@ -4,11 +4,16 @@ A Bible learning app: short readings from every book of the Bible, each followed
 
 Brought to you by the North County Cooperative Parish.
 
+## Standard and Advanced
+
+A switch at the top chooses the level. **Standard** (116 lessons) is for people new to the Bible. **Advanced** adds 82 lessons for readers who already know the main stories: lesser-known passages, background, and how the books connect. It also adds two arcade games. In Advanced mode a book's gold seal needs both its Standard and Advanced lessons. The choice is remembered on each device.
+
 ## Files
 
 - `index.html`: the page and its styles
 - `app.js`: how the app works (lessons, activities, badges, progress, read-aloud)
 - `data-ot.js`, `data-nt.js`: the Old and New Testament lessons. Each lesson has a title, an NRSV reference, a short reading and one activity.
+- `data-adv-ot.js`, `data-adv-nt.js`: the Advanced lessons, in the same format, listed by book.
 - `parish.png`: the parish image shown at the bottom of every page
 
 ## Notes
