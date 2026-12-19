@@ -455,34 +455,43 @@ const TTS_MSG = {
 // Fallback when the Claude voice isn't offered in this view (Safari, Firefox, phones, local copies):
 // the browser's own speech engine. Never used when the viewer has turned reading aloud off.
 const web = ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) ? window.speechSynthesis : null;
-let webRun = 0;
+let webRun = 0, webHeld = [];
 const canSpeak = () => !ttsOff && !!(tts || web);
+const isPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 function webVoice() {
+  // On phones, let the device pick its own English voice: naming one can choose a voice that isn't downloaded and plays silence.
+  if (isPhone) return null;
   const vs = web.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
-  return vs.find(v => v.localService && /en-US/i.test(v.lang)) || vs.find(v => v.localService) || vs[0] || null;
+  return vs.find(v => v.localService && /en-US/i.test(v.lang)) || vs.find(v => v.localService) || null;
 }
 function webRead(l) {
-  web.cancel();
   const run = ++webRun, voice = webVoice();
   // Short pieces (one sentence each): some browsers cut off long utterances part-way.
   const parts = [l.t + '.', ...l.x.split('\n\n').flatMap(p => p.match(/[^.!?]+[.!?]+[”"’]*\s*|[^.!?]+$/g) || [p])].map(s => s.trim()).filter(Boolean);
-  ttsState = 'starting'; ttsButton();
-  parts.forEach((text, i) => {
+  // Keep every utterance referenced until it is spoken: phone browsers may otherwise discard queued ones.
+  webHeld = parts.map((text, i) => {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = voice ? voice.lang : 'en-US'; if (voice) u.voice = voice;
-    u.onstart = () => { if (run === webRun) { ttsState = 'speaking'; ttsButton(); } };
-    u.onend = () => { if (run === webRun && i === parts.length - 1) { ttsState = 'idle'; ttsButton(); } };
+    u.rate = 1;
+    u.onstart = () => { if (run === webRun) { ttsSay(''); ttsState = 'speaking'; ttsButton(); } };
+    u.onend = () => { if (run === webRun && i === parts.length - 1) { webHeld = []; ttsState = 'idle'; ttsButton(); } };
     u.onerror = e => {
       if (run !== webRun) return;
-      webRun++; ttsState = 'idle'; ttsButton();
-      if (e.error !== 'canceled' && e.error !== 'interrupted') ttsSay('Your browser couldn’t read this aloud. Check that your sound is on, then tap Listen again.');
+      if (e.error === 'canceled' || e.error === 'interrupted') return;
+      webRun++; webHeld = []; ttsState = 'idle'; ttsButton();
+      ttsSay(e.error === 'not-allowed' ? 'Tap Listen once more to start the reading.' : 'Your device couldn’t read this aloud. Check that your sound is on and not muted, then tap Listen again.');
     };
-    web.speak(u);
+    return u;
   });
-  // If nothing starts (no voices installed), say so instead of staying silent.
-  setTimeout(() => { if (run === webRun && ttsState === 'starting') { web.cancel(); webRun++; ttsState = 'idle'; ttsButton(); ttsSay('Your browser has no voice available for reading aloud.'); } }, 4000);
+  ttsState = 'starting'; ttsButton();
+  const go = () => { if (run !== webRun) return; try { web.resume(); } catch (e) {} webHeld.forEach(u => web.speak(u)); };
+  // Clearing the queue right before speaking makes some phones drop the new speech,
+  // so only clear when something is already queued, then wait a moment before speaking.
+  if (web.speaking || web.pending) { web.cancel(); setTimeout(go, 250); } else go();
+  // Slow to start (common the first time on a phone): tell the viewer, but keep waiting.
+  setTimeout(() => { if (run === webRun && ttsState === 'starting') ttsSay('Getting your device’s voice ready… If you hear nothing, check that your sound is on and not muted.'); }, 5000);
 }
-if (web) web.getVoices();
+if (web) { web.getVoices(); try { web.addEventListener('voiceschanged', () => web.getVoices()); } catch (e) {} }
 function ttsSay(msg) { const s = $('#ttsmsg'); if (s) s.textContent = msg || ''; }
 function ttsButton() {
   const b = $('#listen'); if (!b) return;
@@ -499,7 +508,7 @@ function ttsFail(code) {
 function ttsStop() {
   if (!speaking()) return;
   if (tts) tts.stop().catch(() => {});
-  if (web) { webRun++; web.cancel(); ttsState = 'idle'; ttsButton(); }
+  if (web) { webRun++; web.cancel(); webHeld = []; ttsSay(''); ttsState = 'idle'; ttsButton(); }
 }
 function ttsRead(l) {
   ttsSay('');
