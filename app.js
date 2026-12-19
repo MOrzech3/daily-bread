@@ -277,6 +277,7 @@ function viewLesson(l) {
     <div class="reading">${l.x.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>
     <div class="tools"><button class="btn ghost" id="listen" ${canSpeak() ? '' : 'hidden'}>${ICON.speak}<span>Listen</span></button>
     <button class="btn" id="start">Start the Activity</button></div>
+    <p class="ttshint" id="ttshint" hidden>No sound? Turn off silent mode on your iPhone or iPad and turn up the volume.</p>
     <p class="ttsmsg" id="ttsmsg" aria-live="polite"></p>
     <div class="act" id="act" hidden></div>
   </div></section>`;
@@ -457,7 +458,8 @@ const TTS_MSG = {
 const web = ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) ? window.speechSynthesis : null;
 let webRun = 0, webHeld = [];
 const canSpeak = () => !ttsOff && !!(tts || web);
-const isPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const isApple = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const isPhone = isApple || /Android/i.test(navigator.userAgent);
 function webVoice() {
   // On phones, let the device pick its own English voice: naming one can choose a voice that isn't downloaded and plays silence.
   if (isPhone) return null;
@@ -496,6 +498,8 @@ function ttsSay(msg) { const s = $('#ttsmsg'); if (s) s.textContent = msg || '';
 function ttsButton() {
   const b = $('#listen'); if (!b) return;
   b.hidden = !canSpeak();
+  // iPhones and iPads mute the browser's own voice in silent mode.
+  const hint = $('#ttshint'); if (hint) hint.hidden = !(isApple && !tts && canSpeak());
   const label = ttsState === 'starting' ? 'Starting…' : ttsState === 'idle' ? 'Listen' : 'Stop';
   b.querySelector('span').textContent = label;
   b.setAttribute('aria-pressed', String(speaking()));
