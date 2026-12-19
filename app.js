@@ -1,0 +1,576 @@
+{
+/* ---------- sections, arcade games ---------- */
+const SECS = [
+  {id:'torah',   a:'Law',   n:'Torah (the Law)',   t:'OT', c:'#2343b0'},
+  {id:'history', a:'Hist', n:'History',           t:'OT', c:'#17707f'},
+  {id:'wisdom',  a:'Wis',  n:'Wisdom and poetry', t:'OT', c:'#9c5414'},
+  {id:'major',   a:'Major',   n:'Major prophets',    t:'OT', c:'#8e2c48'},
+  {id:'minor',   a:'Minor',   n:'Minor prophets',    t:'OT', c:'#b8361b'},
+  {id:'gospels', a:'Gosp', n:'Gospels',           t:'NT', c:'#d23c22'},
+  {id:'acts',    a:'Acts',    n:'Acts',              t:'NT', c:'#9a6400'},
+  {id:'paul',    a:'Paul',    n:"Paul's letters",    t:'NT', c:'#3352c4'},
+  {id:'general', a:'Gen', n:'General letters',   t:'NT', c:'#1f6f5c'},
+  {id:'rev',     a:'Rev',     n:'Revelation',        t:'NT', c:'#6a3399'}
+];
+
+const GAMES = [
+  {id:'prophets', t:'Prophets and their messages', d:'Match each prophet to the message or vision they are remembered for.', c:'#8e2c48', pairs:[
+    ['Isaiah','Swords beaten into plowshares'],
+    ['Jeremiah','A new covenant written on the heart'],
+    ['Ezekiel','A valley of dry bones comes to life'],
+    ['Daniel','Found unharmed in the lions’ den'],
+    ['Hosea','God’s faithful love for an unfaithful people'],
+    ['Joel','God’s spirit poured out on all flesh'],
+    ['Amos','Let justice roll down like waters'],
+    ['Jonah','Sent to cry out against Nineveh’s wickedness'],
+    ['Micah','Do justice, love kindness, walk humbly'],
+    ['Habakkuk','The righteous live by their faith'],
+    ['Haggai','Rebuild the house of the LORD'],
+    ['Zechariah','Your king comes, humble and riding on a donkey'],
+    ['Malachi','Elijah will be sent before the day of the LORD'],
+    ['Obadiah','The pride of Edom will be brought low'],
+    ['Nahum','The fall of Nineveh'],
+    ['Zephaniah','God will rejoice over you with singing']
+  ]},
+  {id:'letters', t:'Verses and Paul’s letters', d:'Match a well-known verse (NRSV) to the letter of Paul it comes from.', c:'#3352c4', pairs:[
+    ['“All things work together for good for those who love God”','Romans'],
+    ['“Faith, hope, and love abide, these three”','1 Corinthians'],
+    ['“My grace is sufficient for you”','2 Corinthians'],
+    ['“The fruit of the Spirit is love, joy, peace…”','Galatians'],
+    ['“By grace you have been saved through faith”','Ephesians'],
+    ['“I can do all things through him who strengthens me”','Philippians'],
+    ['“Clothe yourselves with love, which binds everything together”','Colossians'],
+    ['“Rejoice always, pray without ceasing”','1 Thessalonians'],
+    ['“Do not be weary in doing what is right”','2 Thessalonians'],
+    ['“Let no one despise your youth”','1 Timothy'],
+    ['“I have fought the good fight, I have finished the race”','2 Timothy'],
+    ['“The grace of God has appeared, bringing salvation to all”','Titus'],
+    ['“No longer as a slave but more than a slave, a beloved brother”','Philemon']
+  ]},
+  {id:'people', t:'Who’s who', d:'Match each person to what they did.', c:'#17707f', pairs:[
+    ['Abraham','Set out from Haran with God’s promise of a great nation'],
+    ['Moses','Led Israel out of slavery in Egypt'],
+    ['Miriam','Led the women in song after crossing the sea'],
+    ['Deborah','A prophet and judge who led Israel to victory'],
+    ['Ruth','Told Naomi, “Where you go, I will go”'],
+    ['Hannah','Prayed for a son and gave Samuel to serve the LORD'],
+    ['David','Defeated Goliath with a stone from his sling'],
+    ['Esther','A queen who said, “If I perish, I perish”'],
+    ['Nehemiah','Rebuilt Jerusalem’s walls in fifty-two days'],
+    ['Mary Magdalene','Went to Jesus’ tomb early on the first day of the week'],
+    ['Peter','Preached to the crowds at Pentecost'],
+    ['Lydia','Believed Paul’s message in Philippi'],
+    ['Paul','Met the risen Jesus on the road to Damascus'],
+    ['Barnabas','Was sent out with Paul from Antioch']
+  ]},
+  {id:'places', t:'Where did it happen?', d:'Match each place to the event that happened there.', c:'#9a6400', pairs:[
+    ['Eden','Where the LORD God planted a garden'],
+    ['Mount Sinai','God gives the Ten Commandments'],
+    ['Jericho','The walls fall at the people’s shout'],
+    ['Mount Carmel','Elijah faces the prophets of Baal'],
+    ['Babylon','Ezekiel sees God’s glory among the exiles'],
+    ['Nineveh','A whole city fasts after Jonah’s warning'],
+    ['Bethlehem','Jesus is born and laid in a manger'],
+    ['Cana','Jesus turns water into wine'],
+    ['Emmaus','Two disciples recognize Jesus breaking bread'],
+    ['Patmos','John sees the visions of Revelation']
+  ]}
+];
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const today = () => ymd(new Date());
+const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
+
+const BOOKS = [...(window.OT || []), ...(window.NT || [])];
+BOOKS.forEach(b => { b.sec = SECS.find(s => s.id === b.s); b.l.forEach((l, i) => { l.id = b.id + '-' + (i + 1); l.book = b; l.i = i; }); });
+const LESSONS = BOOKS.flatMap(b => b.l);
+const LID = new Set(LESSONS.map(l => l.id));
+const byBook = Object.fromEntries(BOOKS.map(b => [b.id, b]));
+const byLesson = Object.fromEntries(LESSONS.map(l => [l.id, l]));
+const byGame = Object.fromEntries(GAMES.map(g => [g.id, g]));
+
+/* ---------- icons ---------- */
+const ICON = {
+  check:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  book:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-1.3 6-1.3 9 .5 3-1.8 6-1.8 9-.5V19c-3-1.3-6-1.3-9 .5-3-1.8-6-1.8-9-.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6v13.5" stroke="currentColor" stroke-width="2"/></svg>',
+  up:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  down:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  speak:'<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+};
+const star = on => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z" fill="${on ? 'var(--gold)' : 'var(--line)'}"/></svg>`;
+const stars = (n, label) => `<span class="stars" role="img" aria-label="${n} of 3 stars${label ? ' ' + label : ''}">${[1,2,3].map(i => star(i <= n)).join('')}</span>`;
+
+function seal(text, color, earned, cls = '') {
+  const pts = [];
+  for (let i = 0; i < 28; i++) { const r = i % 2 ? 44 : 48, a = i * Math.PI / 14; pts.push((50 + r * Math.cos(a)).toFixed(1) + ',' + (50 + r * Math.sin(a)).toFixed(1)); }
+  const t = esc(text), fs = text.length > 5 ? 15 : text.length > 3 ? 19 : 24;
+  if (!earned) return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><polygon points="${pts.join(' ')}" fill="none" stroke="var(--line)" stroke-width="3" stroke-dasharray="4 4"/><circle cx="50" cy="50" r="33" fill="var(--panel)"/><text x="50" y="50" dy=".35em" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="${fs}" fill="var(--soft)">${t}</text></svg>`;
+  return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><path d="M30 80l-8 18 12-4 6 8 6-20zM70 80l8 18-12-4-6 8-6-20z" fill="${color}" opacity=".8"/><polygon points="${pts.join(' ')}" fill="${color}"/><circle cx="50" cy="50" r="36" fill="none" stroke="var(--gold)" stroke-width="3"/><circle cx="50" cy="50" r="31" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/><path d="M24 36a30 30 0 0118-17" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/><text x="50" y="50" dy=".35em" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="${fs}" fill="#fff">${t}</text></svg>`;
+}
+
+/* ---------- progress state ---------- */
+const KEY = 'scroll-and-seal-v1';
+const blank = () => ({v:1, done:{}, arc:{}, days:[]});
+const norm = r => ({v:1, done:(r && r.done) || {}, arc:(r && r.arc) || {}, days:Array.isArray(r && r.days) ? r.days.slice() : []});
+let S = blank();
+try { const r = JSON.parse(localStorage.getItem(KEY)); if (r) S = norm(r); } catch (e) {}
+
+function merge(a, b) {
+  const o = blank();
+  for (const k of new Set([...Object.keys(a.done), ...Object.keys(b.done)])) {
+    const x = a.done[k], y = b.done[k];
+    o.done[k] = !x ? y : !y ? x : {s:Math.max(x.s, y.s), at:x.at > y.at ? x.at : y.at};
+  }
+  for (const k of new Set([...Object.keys(a.arc), ...Object.keys(b.arc)])) o.arc[k] = Math.max(a.arc[k] || 0, b.arc[k] || 0);
+  o.days = [...new Set([...a.days, ...b.days])].sort();
+  return o;
+}
+
+let ref = null, ready = false, chain = Promise.resolve();
+function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function save() {
+  saveLocal();
+  if (ready && ref) { const data = JSON.parse(JSON.stringify(S)); chain = chain.then(() => ref.set(data)).catch(() => {}); }
+}
+function setSync(t) { const el = $('#sync'); if (el) el.textContent = t; }
+
+async function connect() {
+  const c = window.claude;
+  if (!c || !c.use) return;
+  try {
+    const db = await c.use('db'), u = await c.use('user');
+    if (!db || !u) return;
+    const id = await u.id();
+    if (!id) return;
+    ref = db.doc('data/users/' + id + '/progress');
+    let timer;
+    const snap = await Promise.race([ref.get(), new Promise((_, j) => { timer = setTimeout(() => j(new Error('timeout')), 10000); })]);
+    clearTimeout(timer);
+    if (snap.metadata && snap.metadata.fromCache) return;
+    if (snap.exists) { S = merge(S, norm(snap.data())); saveLocal(); if (!/^(lesson|game)-/.test(route())) render(false); }
+    ready = true;
+    save();
+    setSync('Progress is saved to your Claude account, so it follows you to other devices.');
+  } catch (e) {}
+}
+
+const isDone = id => !!S.done[id];
+const starsOf = id => (S.done[id] && S.done[id].s) || 0;
+const bookCount = b => b.l.filter(l => isDone(l.id)).length;
+const bookDone = b => bookCount(b) === b.l.length;
+const secBooks = s => BOOKS.filter(b => b.s === s.id);
+const secDone = s => secBooks(s).every(bookDone);
+const doneCount = () => Object.keys(S.done).filter(k => LID.has(k)).length;
+const xp = () => Object.entries(S.done).reduce((t, [k, v]) => t + (LID.has(k) ? 10 * v.s : 0), 0) + Object.values(S.arc).reduce((t, v) => t + 5 * v, 0);
+function addDay() { const t = today(); if (!S.days.includes(t)) S.days.push(t); }
+function streak() {
+  const set = new Set(S.days); let n = 0, i = set.has(today()) ? 0 : 1;
+  while (set.has(daysAgo(i))) { n++; i++; }
+  return n;
+}
+function nextLesson() {
+  let last = null;
+  for (const [k, v] of Object.entries(S.done)) if (LID.has(k) && (!last || v.at >= last.at)) last = {k, at:v.at};
+  if (last) { const b = byLesson[last.k].book; const n = b.l.find(l => !isDone(l.id)); if (n) return n; }
+  return LESSONS.find(l => !isDone(l.id)) || null;
+}
+const kind = l => l.q ? 'Quiz' : l.m ? 'Matching game' : 'Put in order';
+
+/* ---------- modal ---------- */
+function modal(html) {
+  const m = $('#modal');
+  $('#mbody').innerHTML = html + '<p style="margin-top:16px"><button class="btn blue" id="mclose">Continue</button></p>';
+  m.hidden = false;
+  $('#mclose').focus();
+  $('#mclose').onclick = closeModal;
+}
+function closeModal() { $('#modal').hidden = true; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) { e.preventDefault(); closeModal(); } });
+
+/* ---------- views ---------- */
+function heroArt(p) {
+  const widths = [190, 168, 204, 150, 186, 120, 176, 96];
+  const inked = Math.round(p * widths.length);
+  const C = 2 * Math.PI * 34;
+  const lines = widths.map((w, i) => `<rect x="96" y="${74 + i * 21}" width="${w}" height="8" rx="4" fill="${i < inked ? '#2343b0' : '#d9c79c'}"/>`).join('');
+  return `<svg viewBox="0 0 400 330" role="img" aria-label="A scroll whose lines are inked as you learn, sealed with your progress: ${Math.round(p * 100)} percent">
+  <defs><linearGradient id="rl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d1a55a"/><stop offset="1" stop-color="#8a6326"/></linearGradient>
+  <linearGradient id="pp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcf6e3"/><stop offset="1" stop-color="#ecdcb2"/></linearGradient></defs>
+  <ellipse cx="200" cy="312" rx="160" ry="12" fill="#000" opacity=".25"/>
+  <rect x="68" y="44" width="264" height="236" fill="url(#pp)"/>
+  <path d="M68 44h264v236H68z" fill="none" stroke="#c9b07a" stroke-width="2"/>
+  <rect x="48" y="28" width="304" height="28" rx="14" fill="url(#rl)"/><rect x="48" y="268" width="304" height="28" rx="14" fill="url(#rl)"/>
+  <circle cx="48" cy="42" r="15" fill="#6b4a1a"/><circle cx="352" cy="42" r="15" fill="#6b4a1a"/><circle cx="48" cy="282" r="15" fill="#6b4a1a"/><circle cx="352" cy="282" r="15" fill="#6b4a1a"/>
+  <rect x="56" y="32" width="288" height="6" rx="3" fill="#fff" opacity=".35"/><rect x="56" y="272" width="288" height="6" rx="3" fill="#fff" opacity=".35"/>
+  ${lines}
+  <path d="M278 268l-12 48 16-8 10 12 8-46zM318 268l12 48-16-8-10 12-8-46z" fill="#a52a17"/>
+  <circle cx="300" cy="238" r="50" fill="#e5482d"/><circle cx="300" cy="238" r="50" fill="none" stroke="#b8361b" stroke-width="4" stroke-dasharray="3 5"/>
+  <circle cx="300" cy="238" r="34" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="8"/>
+  <circle cx="300" cy="238" r="34" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(C * p).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 300 238)"/>
+  <text x="300" y="238" dy=".35em" text-anchor="middle" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="${p >= .995 ? 20 : 24}" fill="#fff">${Math.round(p * 100)}%</text>
+  </svg>`;
+}
+
+function spine(b) {
+  const n = bookCount(b), done = n === b.l.length, h = Math.max(118 + b.l.length * 10, b.n.length * 9 + 56);
+  const mark = done ? `<svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" fill="#e3a81b"/><path d="M7.5 13.5l3.5 3.5 7-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '';
+  return `<a class="spine" href="#book-${b.id}" data-name="${esc(b.n.toLowerCase())}" style="--c:${b.sec.c};--h:${h}px;--p:${Math.round(n / b.l.length * 100)}%" aria-label="${esc(b.n)}: ${n} of ${b.l.length} lessons done${done ? ', badge earned' : ''}"><i class="fill"></i>${mark}<span>${esc(b.n)}</span></a>`;
+}
+
+function viewHome() {
+  const total = LESSONS.length, d = doneCount(), p = d / total, nx = nextLesson();
+  const badges = BOOKS.filter(bookDone).length;
+  const cont = nx
+    ? `<div class="cont"><small>${d ? 'Pick up where you left off' : 'Start your journey'}</small><b>${esc(nx.t)}</b><span>${esc(nx.book.n)} · ${esc(nx.r)} · ${kind(nx)}</span><a class="btn" href="#lesson-${nx.id}">${d ? 'Continue' : 'Begin with Genesis'}</a></div>`
+    : `<div class="cont"><small>Every lesson complete</small><b>You have sealed the whole Bible.</b><a class="btn" href="#arcade">Play the arcade</a></div>`;
+  const shelf = ['OT', 'NT'].map(t => `<div class="testament"><h3>${t === 'OT' ? 'Old Testament' : 'New Testament'}</h3>${SECS.filter(s => s.t === t).map(s => `<div class="sec"><p>${esc(s.n)}</p><div class="shelf">${secBooks(s).map(spine).join('')}</div></div>`).join('')}</div>`).join('');
+  return `<section class="hero band"><div class="wrap">
+    <div><h1>Learn the Bible one story at a time</h1>
+    <p class="lead">Read a short story from each book, play the activity that goes with it, and earn a wax seal for every book you finish.</p>
+    ${cont}
+    <div class="stats"><div><b>${d}</b><span>of ${total} lessons</span></div><div><b>${badges}</b><span>of ${BOOKS.length} seals</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${xp()}</b><span>points</span></div></div></div>
+    <div class="art">${heroArt(p)}</div></div></section>
+  <section class="band"><div class="wrap">
+    <div class="shelfhead"><div><h2>Choose a book</h2><p style="margin:0;color:var(--soft)">Each book is a level. Finish its lessons to earn its seal.</p></div>
+    <input class="search" id="q" type="search" placeholder="Find a book" aria-label="Find a book" autocomplete="off"></div>
+    ${shelf}</div></section>
+  <section class="band alt"><div class="wrap"><h2>Arcade</h2><p style="color:var(--soft)">Matching games that pull stories from across the whole Bible.</p>
+    <div class="cards">${GAMES.map(gameCard).join('')}</div></div></section>`;
+}
+function gameCard(g) {
+  const s = S.arc[g.id] || 0;
+  return `<a class="card" href="#game-${g.id}"><h3>${esc(g.t)}</h3><p>${esc(g.d)}</p>${s ? stars(s, 'best') : ''}<span class="meta">${s ? 'Play again' : 'Play'}</span></a>`;
+}
+
+function viewBook(b) {
+  const n = bookCount(b), done = n === b.l.length;
+  return `<section class="bookhead band" style="--c:${b.sec.c}"><div class="wrap"><div>
+    <a class="back" href="#home">← All books</a>
+    <p style="margin:0 0 6px;font-weight:700;opacity:.9">${esc(b.sec.n)} · ${b.sec.t === 'OT' ? 'Old Testament' : 'New Testament'}</p>
+    <h1>${esc(b.n)}</h1><p class="lead" style="font-size:18px;max-width:36em">${esc(b.d)}</p>
+    <div class="bar" style="--p:${n / b.l.length * 100}%"><i></i></div>
+    <p style="margin:8px 0 0;font-weight:700">${n} of ${b.l.length} lessons · ${done ? 'Seal earned' : 'Finish every lesson to earn this seal'}</p></div>
+    <div class="sealbig">${seal(b.a, done ? '#e5482d' : b.sec.c, done)}</div></div></section>
+  <section class="band"><div class="wrap"><ol class="path" style="--c:${b.sec.c}">
+    ${b.l.map(l => `<li><a href="#lesson-${l.id}"><span class="dot${isDone(l.id) ? ' done' : ''}">${isDone(l.id) ? ICON.check : ICON.book}</span><span><b>${esc(l.t)}</b><small>${esc(l.r)} · ${kind(l)}</small></span>${isDone(l.id) ? stars(starsOf(l.id)) : '<span class="meta" style="color:var(--verm);font-weight:800">Start</span>'}</a></li>`).join('')}
+  </ol></div></section>`;
+}
+
+function nrsvLink(r) {
+  const q = r.replace(/[–—]/g, '-').replace(/(\d)[ab]\b/g, '$1');
+  return 'https://www.biblegateway.com/passage/?search=' + encodeURIComponent(q) + '&version=NRSVUE';
+}
+
+function viewLesson(l) {
+  const b = l.book;
+  const media = (l.video ? `<video controls preload="metadata" src="${esc(l.video)}"></video>` : '') + (l.audio ? `<audio controls preload="metadata" src="${esc(l.audio)}"></audio>` : '');
+  return `<section class="band"><div class="lesson" style="--c:${b.sec.c}">
+    <a class="crumb" href="#book-${b.id}">← ${esc(b.n)}</a>
+    <p style="margin:6px 0;color:${b.sec.c};font-weight:800">Lesson ${l.i + 1} of ${b.l.length}</p>
+    <h1>${esc(l.t)}</h1>
+    <div class="ref"><span>Read the full passage: <b>${esc(l.r)}</b></span><a href="${nrsvLink(l.r)}" target="_blank" rel="noopener">Open in the NRSV</a></div>
+    ${media ? `<div class="media">${media}</div>` : ''}
+    <div class="reading">${l.x.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>
+    <div class="tools"><button class="btn ghost" id="listen" ${canSpeak() ? '' : 'hidden'}>${ICON.speak}<span>Listen</span></button>
+    <button class="btn" id="start">Start the Activity</button></div>
+    <p class="ttsmsg" id="ttsmsg" aria-live="polite"></p>
+    <div class="act" id="act" hidden></div>
+  </div></section>`;
+}
+
+function viewArcade() {
+  return `<section class="band hero"><div class="wrap" style="display:block"><h1>Arcade</h1><p class="lead">Five quick pairs per round, drawn from across the Bible. Every round is a new mix.</p></div></section>
+  <section class="band"><div class="wrap"><div class="cards">${GAMES.map(gameCard).join('')}</div></div></section>`;
+}
+
+function viewGame(g) {
+  return `<section class="band"><div class="lesson" style="--c:${g.c}">
+    <a class="crumb" href="#arcade">← Arcade</a><h1>${esc(g.t)}</h1><p style="color:var(--soft)">${esc(g.d)}</p>
+    <div class="act" id="act"></div></div></section>`;
+}
+
+function viewProgress() {
+  const d = doneCount(), badges = BOOKS.filter(bookDone).length;
+  const ms = [
+    ['First steps', 'Finish one lesson', d >= 1, 'One'],
+    ['Week of study', 'Study seven days in a row', streak() >= 7, '7'],
+    ['Sharp mind', 'Earn three stars on 20 lessons', Object.entries(S.done).filter(([k, v]) => LID.has(k) && v.s === 3).length >= 20, '20'],
+    ['Arcade explorer', 'Play every arcade game', GAMES.every(g => S.arc[g.id]), 'Play'],
+    ['Old Testament', 'Seal every Old Testament book', BOOKS.filter(b => b.sec.t === 'OT').every(bookDone), 'OT'],
+    ['New Testament', 'Seal every New Testament book', BOOKS.filter(b => b.sec.t === 'NT').every(bookDone), 'NT']
+  ];
+  const cal = Array.from({length:28}, (_, i) => daysAgo(27 - i)).map(x => `<i class="${S.days.includes(x) ? 'on' : ''}" title="${x}"></i>`).join('');
+  return `<section class="band"><div class="wrap">
+    <h1>My progress</h1>
+    <div class="kpis"><div><b>${d}</b><span>of ${LESSONS.length} lessons</span></div><div><b>${badges}</b><span>of ${BOOKS.length} book seals</span></div><div><b>${streak()}</b><span>day streak</span></div><div><b>${xp()}</b><span>points</span></div></div>
+    <h2 style="margin-top:36px">By section</h2>
+    <div class="secbars">${SECS.map(s => { const ls = secBooks(s).flatMap(b => b.l), n = ls.filter(l => isDone(l.id)).length; return `<div style="--c:${s.c}"><span>${esc(s.n)}</span><span class="track" role="img" aria-label="${n} of ${ls.length} lessons"><i style="--p:${n / ls.length * 100}%"></i></span><em>${n}/${ls.length}</em></div>`; }).join('')}</div>
+    <h2 style="margin-top:36px">Last four weeks</h2>
+    <div class="cal" role="img" aria-label="Days you studied in the last 28 days">${cal}</div>
+  </div></section>
+  <section class="band alt"><div class="wrap">
+    <h2>Milestones</h2>
+    <div class="badges">${ms.map(([t, h, ok, a]) => `<div class="${ok ? 'got' : ''}" title="${esc(h)}">${seal(a, '#2343b0', ok)}<span>${esc(t)}</span></div>`).join('')}</div>
+    <h2 style="margin-top:32px">Section seals</h2>
+    <div class="badges">${SECS.map(s => `<div class="${secDone(s) ? 'got' : ''}">${seal(s.a, s.c, secDone(s))}<span>${esc(s.n)}</span></div>`).join('')}</div>
+    <h2 style="margin-top:32px">Book seals</h2>
+    <div class="badges">${BOOKS.map(b => `<a href="#book-${b.id}" class="${bookDone(b) ? 'got' : ''}">${seal(b.a, b.sec.c, bookDone(b))}<span>${esc(b.n)}</span></a>`).join('')}</div>
+    <p style="margin-top:36px"><button class="btn ghost" id="reset">Reset my progress</button></p>
+  </div></section>`;
+}
+
+/* ---------- activities ---------- */
+const progLine = (i, n) => `<div class="progressline" aria-hidden="true">${Array.from({length:n}, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
+
+function runQuiz(el, qs, done) {
+  let i = 0, ok = 0;
+  const draw = () => {
+    const [q, ...a] = qs[i];
+    const opts = shuffle(a.map((t, k) => ({t, k})));
+    el.innerHTML = progLine(i, qs.length) + `<p class="qq">${esc(q)}</p><div class="opts">${opts.map(o => `<button class="opt" data-k="${o.k}">${esc(o.t)}</button>`).join('')}</div><p class="feedback" aria-live="polite"></p><div class="next"></div>`;
+    el.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+      const k = +b.dataset.k, fb = el.querySelector('.feedback');
+      el.querySelectorAll('.opt').forEach(x => { x.disabled = true; if (x.dataset.k === '0') x.classList.add('ok'); });
+      if (k === 0) { ok++; fb.textContent = 'Correct!'; fb.className = 'feedback good'; }
+      else { b.classList.add('no'); fb.textContent = 'Not quite. The right answer is marked in green.'; fb.className = 'feedback bad'; }
+      const nb = document.createElement('button');
+      nb.className = 'btn blue'; nb.textContent = i + 1 < qs.length ? 'Next question' : 'See my result';
+      nb.onclick = () => { i++; i < qs.length ? draw() : done(ok / qs.length); };
+      el.querySelector('.next').append(nb); nb.focus();
+    });
+  };
+  draw();
+}
+
+function runMatch(el, pairs, done) {
+  const n = pairs.length; let sel = null, miss = 0, got = 0;
+  const L = shuffle(pairs.map((p, k) => ({t:p[0], k}))), R = shuffle(pairs.map((p, k) => ({t:p[1], k})));
+  const col = (arr, s) => `<div class="col">${arr.map(o => `<button class="opt" data-s="${s}" data-k="${o.k}">${esc(o.t)}</button>`).join('')}</div>`;
+  el.innerHTML = `<div class="matchgrid">${col(L, 'L')}${col(R, 'R')}</div><p class="feedback" aria-live="polite">Tap one card on each side to make a pair.</p>`;
+  const fb = el.querySelector('.feedback');
+  el.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    if (b.disabled) return;
+    if (!sel || sel.dataset.s === b.dataset.s) {
+      if (sel) sel.classList.remove('sel');
+      sel = sel === b ? null : b; if (sel) sel.classList.add('sel');
+      return;
+    }
+    if (sel.dataset.k === b.dataset.k) {
+      [sel, b].forEach(x => { x.classList.remove('sel'); x.classList.add('ok'); x.disabled = true; });
+      got++; fb.textContent = 'A match!'; fb.className = 'feedback good'; sel = null;
+      if (got === n) setTimeout(() => done(n / (n + miss)), 650);
+    } else {
+      miss++; const a = sel; a.classList.remove('sel'); sel = null;
+      [a, b].forEach(x => x.classList.add('no', 'shake'));
+      fb.textContent = 'Those two don’t go together. Try again.'; fb.className = 'feedback bad';
+      setTimeout(() => [a, b].forEach(x => x.classList.remove('no', 'shake')), 600);
+    }
+  });
+}
+
+function runOrder(el, items, done) {
+  let cur = items.map((_, i) => i), tries = 0, marked = false;
+  do { cur = shuffle(cur); } while (cur.every((v, i) => v === i) && items.length > 1);
+  const draw = (focus) => {
+    el.innerHTML = `<ol class="order">${cur.map((v, i) => `<li class="${marked ? (v === i ? 'ok' : 'no') : ''}"><span>${esc(items[v])}</span><button data-i="${i}" data-d="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>${ICON.up}</button><button data-i="${i}" data-d="1" aria-label="Move down" ${i === cur.length - 1 ? 'disabled' : ''}>${ICON.down}</button></li>`).join('')}</ol>
+      <p class="feedback" aria-live="polite"></p><button class="btn blue" id="check">Check my order</button>`;
+    el.querySelectorAll('.order button').forEach(b => b.onclick = () => {
+      const i = +b.dataset.i, d = +b.dataset.d, j = i + d;
+      [cur[i], cur[j]] = [cur[j], cur[i]]; marked = false;
+      draw([j, d]);
+    });
+    if (focus) { let f = el.querySelector(`[data-i="${focus[0]}"][data-d="${focus[1]}"]`); if (!f || f.disabled) f = el.querySelector(`[data-i="${focus[0]}"][data-d="${-focus[1]}"]`); if (f) f.focus(); }
+    el.querySelector('#check').onclick = () => {
+      tries++; marked = true; draw();
+      const fb = el.querySelector('.feedback');
+      if (cur.every((v, i) => v === i)) {
+        fb.textContent = 'Perfect order!'; fb.className = 'feedback good';
+        el.querySelector('#check').disabled = true;
+        setTimeout(() => done(tries === 1 ? 1 : tries === 2 ? .7 : .4), 700);
+      } else { fb.textContent = 'Green items are in the right place. Move the red ones and check again.'; fb.className = 'feedback bad'; }
+    };
+  };
+  draw();
+}
+
+function runActivity(el, l, done) {
+  const hint = l.q ? 'Choose the best answer.' : l.m ? 'Match each item on the left with its partner on the right.' : 'Use the arrows to put these events in the order they happen.';
+  el.innerHTML = `<h3>${kind(l)}</h3><p class="hint">${hint}</p><div id="stage"></div>`;
+  const st = el.querySelector('#stage');
+  if (l.q) runQuiz(st, l.q, done); else if (l.m) runMatch(st, l.m, done); else runOrder(st, l.o, done);
+}
+
+const starCount = s => s >= .99 ? 3 : s >= .6 ? 2 : 1;
+
+function finishLesson(l, score) {
+  const st = starCount(score), b = l.book, sec = b.sec;
+  const hadBook = bookDone(b), hadSec = secDone(sec), prev = starsOf(l.id);
+  S.done[l.id] = {s:Math.max(st, prev), at:today()}; addDay(); save();
+  const nextInBook = b.l.find(x => !isDone(x.id));
+  const nx = nextInBook || nextLesson();
+  const el = $('#act');
+  el.innerHTML = `<div class="result"><h2>${st === 3 ? 'Wonderful!' : st === 2 ? 'Well done!' : 'Lesson complete'}</h2>${stars(st)}
+    <p>+${st * 10} points${prev && prev >= st ? ' (your best is kept)' : ''}</p>
+    <div class="row">${nx ? `<a class="btn" href="#lesson-${nx.id}">${nextInBook ? 'Next lesson' : 'Next book: ' + esc(nx.book.n)}</a>` : ''}
+    <a class="btn ghost" href="#book-${b.id}">Back to ${esc(b.n)}</a><button class="btn ghost" id="again">Try again</button></div></div>`;
+  $('#again').onclick = () => runActivity(el, l, s => finishLesson(l, s));
+  el.scrollIntoView({block:'nearest', behavior:'smooth'});
+  if (!hadBook && bookDone(b)) {
+    const secMsg = !hadSec && secDone(sec) ? `<p><b>You also completed the ${esc(sec.n)} section!</b></p>` : '';
+    setTimeout(() => modal(`${seal(b.a, '#e5482d', true, 'seal')}<h2 id="mtitle">${esc(b.n)} sealed</h2><p>You finished every lesson in ${esc(b.n)} and earned its seal.</p>${secMsg}`), 500);
+  }
+}
+
+function playGame(g) {
+  const el = $('#act');
+  const pool = shuffle(g.pairs), used = new Set(), pick = [];
+  for (const p of pool) { if (pick.length === 5) break; if (!used.has(p[1])) { used.add(p[1]); pick.push(p); } }
+  el.innerHTML = `<h3>Round of five</h3><div id="stage"></div>`;
+  runMatch(el.querySelector('#stage'), pick, score => {
+    const st = starCount(score), prev = S.arc[g.id] || 0;
+    S.arc[g.id] = Math.max(prev, st); addDay(); save();
+    el.innerHTML = `<div class="result"><h2>${st === 3 ? 'Flawless round!' : 'Round complete'}</h2>${stars(st)}<p>+${st * 5} points</p>
+      <div class="row"><button class="btn" id="again">Play another round</button><a class="btn ghost" href="#arcade">All games</a></div></div>`;
+    $('#again').onclick = () => playGame(g);
+  });
+}
+
+/* ---------- text to speech ---------- */
+let tts = null, ttsState = 'idle', ttsOff = false;
+const speaking = () => ttsState !== 'idle';
+const TTS_MSG = {
+  no_gesture: 'Tap Listen once more to start the reading.',
+  busy: 'The microphone is in use. Try again in a moment.',
+  rate_limited: 'Too many readings just now. Please try again in a minute.',
+  upstream_error: 'The voice service didn’t respond. Please tap Listen to try again.',
+  interrupted: 'The reading was interrupted. Tap Listen to start again.',
+  time_limit: 'The reading was paused too long and has ended.',
+  not_granted: 'Reading aloud is turned off for this page. You can turn it back on in the page’s Permissions menu.',
+  unavailable: 'Reading aloud isn’t available right now.'
+};
+// Fallback when the Claude voice isn't offered in this view (Safari, Firefox, phones, local copies):
+// the browser's own speech engine. Never used when the viewer has turned reading aloud off.
+const web = ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) ? window.speechSynthesis : null;
+let webRun = 0;
+const canSpeak = () => !ttsOff && !!(tts || web);
+function webVoice() {
+  const vs = web.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
+  return vs.find(v => v.localService && /en-US/i.test(v.lang)) || vs.find(v => v.localService) || vs[0] || null;
+}
+function webRead(l) {
+  web.cancel();
+  const run = ++webRun, voice = webVoice();
+  // Short pieces (one sentence each): some browsers cut off long utterances part-way.
+  const parts = [l.t + '.', ...l.x.split('\n\n').flatMap(p => p.match(/[^.!?]+[.!?]+[”"’]*\s*|[^.!?]+$/g) || [p])].map(s => s.trim()).filter(Boolean);
+  ttsState = 'starting'; ttsButton();
+  parts.forEach((text, i) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = voice ? voice.lang : 'en-US'; if (voice) u.voice = voice;
+    u.onstart = () => { if (run === webRun) { ttsState = 'speaking'; ttsButton(); } };
+    u.onend = () => { if (run === webRun && i === parts.length - 1) { ttsState = 'idle'; ttsButton(); } };
+    u.onerror = e => {
+      if (run !== webRun) return;
+      webRun++; ttsState = 'idle'; ttsButton();
+      if (e.error !== 'canceled' && e.error !== 'interrupted') ttsSay('Your browser couldn’t read this aloud. Check that your sound is on, then tap Listen again.');
+    };
+    web.speak(u);
+  });
+  // If nothing starts (no voices installed), say so instead of staying silent.
+  setTimeout(() => { if (run === webRun && ttsState === 'starting') { web.cancel(); webRun++; ttsState = 'idle'; ttsButton(); ttsSay('Your browser has no voice available for reading aloud.'); } }, 4000);
+}
+if (web) web.getVoices();
+function ttsSay(msg) { const s = $('#ttsmsg'); if (s) s.textContent = msg || ''; }
+function ttsButton() {
+  const b = $('#listen'); if (!b) return;
+  b.hidden = !canSpeak();
+  const label = ttsState === 'starting' ? 'Starting…' : ttsState === 'idle' ? 'Listen' : 'Stop';
+  b.querySelector('span').textContent = label;
+  b.setAttribute('aria-pressed', String(speaking()));
+}
+function ttsFail(code) {
+  if (code === 'not_granted' || code === 'unavailable') ttsOff = true;
+  ttsSay(TTS_MSG[code] || TTS_MSG.upstream_error);
+  ttsButton();
+}
+function ttsStop() {
+  if (!speaking()) return;
+  if (tts) tts.stop().catch(() => {});
+  if (web) { webRun++; web.cancel(); ttsState = 'idle'; ttsButton(); }
+}
+function ttsRead(l) {
+  ttsSay('');
+  if (!tts) { if (web) webRead(l); return; }
+  // One line per paragraph: shorter lines start faster and stay well under the 2,000-character limit.
+  const lines = [{text: l.t + '.'}, ...l.x.split('\n\n').map(p => ({text: p}))];
+  tts.speak(lines, {language: 'en'}).catch(e => {
+    const code = e && e.code;
+    if (code === 'stopped') { if (e.reason && TTS_MSG[e.reason]) ttsFail(e.reason); return; }
+    if (code === 'invalid_argument') { ttsSay(TTS_MSG.upstream_error); return; }
+    ttsFail(code);
+  });
+}
+(async () => {
+  try { const c = window.claude; tts = c && c.use ? await c.use('tts') : null; } catch (e) { tts = null; }
+  if (!tts) return;
+  if (web && speaking()) { webRun++; web.cancel(); ttsState = 'idle'; }
+  try {
+    tts.onState(({state, reason}) => {
+      ttsState = state;
+      if (state === 'idle' && reason && reason !== 'completed' && reason !== 'stopped' && reason !== 'replaced' && reason !== 'hidden' && reason !== 'viewer_stopped') ttsFail(reason);
+      ttsButton();
+    });
+  } catch (e) {}
+  ttsButton();
+})();
+
+/* ---------- router ---------- */
+const route = () => decodeURIComponent(location.hash.slice(1)) || 'home';
+let lastRoute = null;
+
+function render(scroll = true) {
+  const r = route(), app = $('#app');
+  let v = 'home', html;
+  if (r.startsWith('book-') && byBook[r.slice(5)]) { html = viewBook(byBook[r.slice(5)]); v = 'home'; }
+  else if (r.startsWith('lesson-') && byLesson[r.slice(7)]) { html = viewLesson(byLesson[r.slice(7)]); v = 'home'; }
+  else if (r === 'arcade') { html = viewArcade(); v = 'arcade'; }
+  else if (r.startsWith('game-') && byGame[r.slice(5)]) { html = viewGame(byGame[r.slice(5)]); v = 'arcade'; }
+  else if (r === 'progress') { html = viewProgress(); v = 'progress'; }
+  else html = viewHome();
+  if (r !== lastRoute) ttsStop();
+  app.innerHTML = html;
+  document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  bind(r);
+  if (scroll && r !== lastRoute) window.scrollTo(0, 0);
+  lastRoute = r;
+}
+
+function bind(r) {
+  const q = $('#q');
+  if (q) q.oninput = () => { const t = q.value.trim().toLowerCase(); document.querySelectorAll('.spine').forEach(s => s.hidden = !!t && !s.dataset.name.includes(t)); };
+  if (r.startsWith('lesson-')) {
+    const l = byLesson[r.slice(7)]; if (!l) return;
+    $('#start').onclick = () => { const el = $('#act'); el.hidden = false; $('#start').hidden = true; runActivity(el, l, s => finishLesson(l, s)); el.scrollIntoView({block:'start', behavior:'smooth'}); };
+    const lb = $('#listen');
+    if (lb) lb.onclick = () => {
+      if (!canSpeak()) return;
+      if (speaking()) { ttsStop(); return; }
+      ttsRead(l);
+    };
+    ttsButton();
+  }
+  if (r.startsWith('game-')) { const g = byGame[r.slice(5)]; if (g) playGame(g); }
+  if (r === 'progress') $('#reset').onclick = () => {
+    modal(`<h2 id="mtitle">Reset all progress?</h2><p>This clears every lesson, star, seal and streak${ready ? ' on this device and in your account' : ' on this device'}. It cannot be undone.</p><p><button class="btn" id="yesreset">Yes, reset everything</button></p>`);
+    $('#mclose').textContent = 'Keep my progress';
+    $('#yesreset').onclick = () => { S = blank(); save(); closeModal(); render(false); };
+  };
+}
+
+window.addEventListener('hashchange', () => render());
+render();
+connect();
+}
