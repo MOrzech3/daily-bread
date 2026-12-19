@@ -174,7 +174,9 @@ button{cursor:pointer}
 footer{font-size:14px;color:var(--soft);border-top:1px solid var(--line)}
 footer p{max-width:70em}
 .credit{margin:0 0 24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
-.credit figcaption{font-weight:800;font-size:16px;color:var(--ink)}
+.credit figcaption{font-weight:800;font-size:16px;color:var(--ink);display:grid;gap:6px;max-width:34em}
+.credit figcaption .fine{font-weight:600;font-size:15px;color:var(--soft)}
+.credit figcaption a{color:var(--verm);font-weight:700}
 .credit img{width:240px;max-width:100%;height:auto;border-radius:8px;display:block}
 .sync{font-size:13px;opacity:.85}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -198,7 +200,7 @@ footer p{max-width:70em}
 <footer class="band">
   <div class="wrap">
     <figure class="credit">
-      <figcaption>Brought to you by the North County Cooperative Parish</figcaption>
+      <figcaption><span class="fine">Daily Bread is a zero-profit application.</span><span>Brought to you by the North County Cooperative Parish</span><span class="fine">Visit <a href="https://www.lhumc.org" target="_blank" rel="noopener">https://www.lhumc.org</a> for more information about our Parish and how to get involved!</span></figcaption>
       <img src="parish.png" width="1920" height="1000" alt="The North County Cooperative Parish: Connected to make a difference. Four United Methodist churches: Linthicum Heights, Ferndale, Messiah, and Solley.">
     </figure>
     <p>Readings are short retellings written for this app; follow each lesson's reference to read the full passage in the New Revised Standard Version (NRSV). Short verse quotations are from the New Revised Standard Version Bible, copyright © 1989 National Council of the Churches of Christ in the United States of America. Used by permission. All rights reserved.</p>
