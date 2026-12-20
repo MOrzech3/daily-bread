@@ -136,8 +136,10 @@ const lessonsOf = b => adv() ? [...b.l, ...b.al] : b.l;
 const active = () => BOOKS.flatMap(lessonsOf);
 const gamesOn = () => GAMES.filter(g => !g.adv || adv());
 const sealColor = b => adv() ? '#a8740f' : b.sec.c;
+const track = (n, p) => { try { if (window.dbTrack) window.dbTrack(n, p); } catch (e) {} };
 function setMode(m) {
   if (m === mode) return;
+  track('mode_switch', {to: m, from: mode});
   mode = m;
   try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
   modeButtons();
@@ -392,6 +394,7 @@ function viewProgress() {
 /* ---------- activities ---------- */
 const progLine = (i, n) => `<div class="progressline" aria-hidden="true">${Array.from({length:n}, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
 
+let actLesson = null;   // the lesson whose activity is on screen (for counting answers)
 function runQuiz(el, qs, done) {
   let i = 0, ok = 0;
   const draw = () => {
@@ -400,6 +403,7 @@ function runQuiz(el, qs, done) {
     el.innerHTML = progLine(i, qs.length) + `<p class="qq">${esc(q)}</p><div class="opts">${opts.map(o => `<button class="opt" data-k="${o.k}">${esc(o.t)}</button>`).join('')}</div><p class="feedback" aria-live="polite"></p><div class="next"></div>`;
     el.querySelectorAll('.opt').forEach(b => b.onclick = () => {
       const k = +b.dataset.k, fb = el.querySelector('.feedback');
+      if (actLesson) track('answer', {lesson: actLesson, q: i, correct: k === 0, pick: k});
       el.querySelectorAll('.opt').forEach(x => { x.disabled = true; if (x.dataset.k === '0') x.classList.add('ok'); });
       if (k === 0) { ok++; fb.textContent = 'Correct!'; fb.className = 'feedback good'; }
       else { b.classList.add('no'); fb.textContent = 'Not quite. The right answer is marked in green.'; fb.className = 'feedback bad'; }
@@ -465,6 +469,7 @@ function runOrder(el, items, done) {
 
 function runActivity(el, l, done) {
   const hint = l.q ? 'Choose the best answer.' : l.m ? 'Match each item on the left with its partner on the right.' : 'Use the arrows to put these events in the order they happen.';
+  actLesson = l.id;
   el.innerHTML = `<h3>${kind(l)}</h3><p class="hint">${hint}</p><div id="stage"></div>`;
   const st = el.querySelector('#stage');
   if (l.q) runQuiz(st, l.q, done); else if (l.m) runMatch(st, l.m, done); else runOrder(st, l.o, done);
@@ -476,6 +481,7 @@ function finishLesson(l, score) {
   const st = starCount(score), b = l.book, sec = b.sec;
   const hadBook = bookDone(b), hadSec = secDone(sec), prev = starsOf(l.id);
   S.done[l.id] = {s:Math.max(st, prev), at:today()}; addDay(); save();
+  track('lesson_complete', {lesson: l.id, book: b.id, stars: st, score: Math.round(score * 100) / 100, adv: !!l.adv, repeat: !!prev});
   const nextInBook = lessonsOf(b).find(x => !isDone(x.id));
   const nx = nextInBook || nextLesson();
   const el = $('#act');
@@ -486,6 +492,7 @@ function finishLesson(l, score) {
   $('#again').onclick = () => runActivity(el, l, s => finishLesson(l, s));
   el.scrollIntoView({block:'nearest', behavior:'smooth'});
   if (!hadBook && bookDone(b)) {
+    track('seal', {book: b.id, gold: adv(), section_done: !hadSec && secDone(sec)});
     const secMsg = !hadSec && secDone(sec) ? `<p><b>You also completed the ${esc(sec.n)} section!</b></p>` : '';
     setTimeout(() => modal(adv()
       ? `${seal(b.a, '#a8740f', true, 'seal')}<h2 id="mtitle">${esc(b.n)}: gold seal</h2><p>You finished every Standard and Advanced lesson in ${esc(b.n)} and earned its gold seal.</p>${secMsg}`
@@ -495,12 +502,14 @@ function finishLesson(l, score) {
 
 function playGame(g) {
   const el = $('#act');
+  actLesson = null;
   const pool = shuffle(g.pairs), used = new Set(), pick = [];
   for (const p of pool) { if (pick.length === 5) break; if (!used.has(p[1])) { used.add(p[1]); pick.push(p); } }
   el.innerHTML = `<h3>Round of five</h3><div id="stage"></div>`;
   runMatch(el.querySelector('#stage'), pick, score => {
     const st = starCount(score), prev = S.arc[g.id] || 0;
     S.arc[g.id] = Math.max(prev, st); addDay(); save();
+    track('game_complete', {game: g.id, stars: st, score: Math.round(score * 100) / 100});
     el.innerHTML = `<div class="result"><h2>${st === 3 ? 'Flawless round!' : 'Round complete'}</h2>${stars(st)}<p>+${st * 5} points</p>
       <div class="row"><button class="btn" id="again">Play another round</button><a class="btn ghost" href="#arcade">All games</a></div></div>`;
     $('#again').onclick = () => playGame(g);
@@ -620,7 +629,7 @@ function render(scroll = true) {
   else if (r.startsWith('game-') && byGame[r.slice(5)]) { html = viewGame(byGame[r.slice(5)]); v = 'arcade'; }
   else if (r === 'progress') { html = viewProgress(); v = 'progress'; }
   else html = viewHome();
-  if (r !== lastRoute) ttsStop();
+  if (r !== lastRoute) { ttsStop(); track('view'); }
   app.innerHTML = html;
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   bind(r);
@@ -633,11 +642,12 @@ function bind(r) {
   if (q) q.oninput = () => { const t = q.value.trim().toLowerCase(); document.querySelectorAll('.spine').forEach(s => s.hidden = !!t && !s.dataset.name.includes(t)); };
   if (r.startsWith('lesson-')) {
     const l = byLesson[r.slice(7)]; if (!l) return;
-    $('#start').onclick = () => { const el = $('#act'); el.hidden = false; $('#start').hidden = true; runActivity(el, l, s => finishLesson(l, s)); el.scrollIntoView({block:'start', behavior:'smooth'}); };
+    $('#start').onclick = () => { track('lesson_start', {lesson: l.id, book: l.book.id, adv: !!l.adv, done_before: isDone(l.id)}); const el = $('#act'); el.hidden = false; $('#start').hidden = true; runActivity(el, l, s => finishLesson(l, s)); el.scrollIntoView({block:'start', behavior:'smooth'}); };
     const lb = $('#listen');
     if (lb) lb.onclick = () => {
       if (!canSpeak()) return;
       if (speaking()) { ttsStop(); return; }
+      track('listen', {lesson: l.id, engine: tts ? 'claude' : 'web'});
       ttsRead(l);
     };
     ttsButton();
@@ -646,11 +656,26 @@ function bind(r) {
   if (r === 'progress') $('#reset').onclick = () => {
     modal(`<h2 id="mtitle">Reset all progress?</h2><p>This clears every lesson, star, seal and streak${ready ? ' on this device and in your account' : ' on this device'}. It cannot be undone.</p><p><button class="btn" id="yesreset">Yes, reset everything</button></p>`);
     $('#mclose').textContent = 'Keep my progress';
-    $('#yesreset').onclick = () => { S = blank(); save(); closeModal(); render(false); };
+    $('#yesreset').onclick = () => { track('reset', {lessons_done: Object.keys(S.done).length}); S = blank(); save(); closeModal(); render(false); };
   };
 }
 
+// footer note about anonymous counting, with a way to opt out (only where counting runs)
+(function countingNote() {
+  const el = $('#counting'), opt = window.dbTrackOptOut;
+  if (!el || typeof opt !== 'function') return;
+  const gpc = navigator.globalPrivacyControl === true;
+  const draw = () => {
+    const off = gpc || opt();
+    el.innerHTML = off
+      ? (gpc ? 'Your browser asks sites not to track, so your visits aren’t counted.' : 'Your visits aren’t being counted. <button class="linkish" id="countbtn">Count my visits again</button>')
+      : 'Daily Bread counts visits and lesson activity anonymously (no names, emails or cookies) to learn what helps people. <button class="linkish" id="countbtn">Don’t count my visits</button>';
+    const b = $('#countbtn'); if (b) b.onclick = () => { opt(!opt()); draw(); };
+  };
+  el.hidden = false; draw();
+})();
 window.addEventListener('hashchange', () => render());
+track('app_open', {lessons_done: Object.keys(S.done).filter(k => LID.has(k)).length, seals: BOOKS.filter(bookDone).length, streak: streak(), days_active: S.days.length, games_played: Object.keys(S.arc).length});
 render();
 connect();
 }
