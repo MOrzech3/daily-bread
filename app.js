@@ -210,9 +210,16 @@ async function connect() {
     const snap = await Promise.race([ref.get(), new Promise((_, j) => { timer = setTimeout(() => j(new Error('timeout')), 10000); })]);
     clearTimeout(timer);
     if (snap.metadata && snap.metadata.fromCache) return;
-    if (snap.exists) { S = merge(S, norm(snap.data())); saveLocal(); if (!/^(lesson|game)-/.test(route())) render(false); }
+    if (snap.exists) S = merge(S, norm(snap.data()));
+    saveLocal();
+    try {
+      jref = db.doc('data/users/' + id + '/journal');
+      const js = await jref.get();
+      if (js.exists) J = jMerge(J, js.data());
+    } catch (e) { jref = null; }
     ready = true;
-    save();
+    save(); jSave();
+    if (!/^(lesson|game|journal)-/.test(route())) render(false);
     setSync('Progress is saved to your Claude account, so it follows you to other devices.');
   } catch (e) {}
 }
@@ -342,7 +349,9 @@ function viewLesson(l) {
     ${media ? `<div class="media">${media}</div>` : ''}
     <div class="reading">${l.x.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>
     <div class="tools"><button class="btn ghost" id="listen" ${canSpeak() ? '' : 'hidden'}>${ICON.speak}<span>Listen</span></button>
-    <button class="btn" id="start">Start the Activity</button></div>
+    <button class="btn" id="start">Start the Activity</button>
+    <a class="btn ghost" href="#journal-new-${l.id}">Write a reflection</a></div>
+    ${jFor(l.id).length ? `<p class="jmine">In your journal: ${jFor(l.id).map(n => `<a href="#journal-${n.id}">${esc(jTitle(n))}</a>`).join(' · ')}</p>` : ''}
     <p class="ttshint" id="ttshint" hidden>No sound? Turn off silent mode on your iPhone or iPad and turn up the volume.</p>
     <p class="ttsmsg" id="ttsmsg" aria-live="polite"></p>
     <div class="act" id="act" hidden></div>
@@ -416,7 +425,7 @@ function viewTimeline() {
             <span class="ft"><small>Stop ${i + 1} · ${esc(e.n)}</small><b>${esc(s.w)}</b><span>${esc(l.t)} · ${esc(l.r)}</span><em>Tap to flip ↻</em></span>
           </button>
           <div class="face back" inert><small>${esc(l.t)}</small><p>${esc(s.v)}</p>
-            <span class="bk"><a href="#lesson-${s.id}">Read it again</a><button class="turn" type="button">Flip back ↻</button></span></div>
+            <span class="bk"><a href="#lesson-${s.id}">Read it again</a><a href="#journal-new-${s.id}">Journal</a><button class="turn" type="button">Flip back ↻</button></span></div>
         </div></div>`
       : `<a class="card3d lockedcard" href="#lesson-${s.id}" aria-label="Stop ${i + 1}, ${esc(s.w)}: locked. Open the lesson ${esc(l.t)}.">
           <span class="face front"><span class="portrait">${pic}<i class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5" fill="currentColor"/><path d="M8 10V7.5a4 4 0 018 0V10" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></i></span>
@@ -489,6 +498,245 @@ function bindTimeline(r) {
       if (f) setTimeout(() => f.click(), 350);
     }, 60);
   }
+}
+
+/* ---------- journal ---------- */
+// Notes stay in this browser (and in the viewer's Claude account when the app runs as an artifact).
+// They are never sent to the usage counts.
+const JKEY = 'daily-bread-journal-v1';
+const JTAGS = ['Insight', 'Question', 'Prayer', 'Gratitude', 'Verse to remember', 'Action step'];
+const JPROMPTS = [
+  'What stood out to you in this reading, and why?',
+  'What does this passage show you about God?',
+  'Where do you see yourself in this story?',
+  'What question does this reading raise for you?',
+  'What is one thing you want to remember from today?',
+  'How might this shape the way you live this week?',
+  'Write a short prayer in response to what you read.',
+  'Who comes to mind as you read this? How could you encourage them?',
+  'What surprised you, or felt hard to accept?',
+  'What are you thankful for right now?'
+];
+let J = {v:1, notes:[], del:{}};
+try { const r = JSON.parse(localStorage.getItem(JKEY)); if (r && Array.isArray(r.notes)) J = {v:1, notes:r.notes, del:r.del || {}}; } catch (e) {}
+let jref = null, jDraft = null, jTimer = null, jFilter = 'all', jSort = 'new', jQuery = '', jPromptAt = 0;
+function jSave() {
+  let ok = true;
+  try { localStorage.setItem(JKEY, JSON.stringify(J)); } catch (e) { ok = false; }
+  if (ready && jref) { const d = JSON.parse(JSON.stringify(J)); chain = chain.then(() => jref.set(d)).catch(() => {}); }
+  return ok;
+}
+function jMerge(a, b) {
+  const del = {...(a.del || {})};
+  for (const [k, v] of Object.entries((b && b.del) || {})) del[k] = Math.max(del[k] || 0, v);
+  const m = {};
+  for (const n of [...(a.notes || []), ...((b && b.notes) || [])]) if (n && n.id && (!m[n.id] || n.u > m[n.id].u)) m[n.id] = n;
+  return {v:1, notes:Object.values(m).filter(n => !(del[n.id] >= n.u)), del};
+}
+const jGet = id => J.notes.find(n => n.id === id) || (jDraft && jDraft.id === id ? jDraft : null);
+const jEmpty = n => !n.t.trim() && !n.b.trim();
+const jNewNote = lid => ({id:'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t:'', b:'', l:byLesson[lid] ? lid : '', tags:[], pin:false, c:Date.now(), u:Date.now()});
+const jDate = ts => new Date(ts).toLocaleDateString(undefined, {year:'numeric', month:'short', day:'numeric'});
+const jTitle = n => n.t.trim() || (byLesson[n.l] ? 'Reflection on ' + byLesson[n.l].t : 'Untitled entry');
+const jOrder = Object.fromEntries(ALL.map((l, i) => [l.id, i]));
+const jFor = lid => J.notes.filter(n => n.l === lid).sort((a, b) => b.u - a.u);
+function jPrune() {
+  // An entry left with no title and no words is dropped when you leave it.
+  const gone = J.notes.filter(jEmpty);
+  if (!gone.length) return;
+  gone.forEach(n => { J.del[n.id] = Date.now(); });
+  J.notes = J.notes.filter(n => !jEmpty(n));
+  jSave();
+}
+
+function jMatches(n) {
+  if (jFilter === 'pinned' && !n.pin) return false;
+  if (jFilter.startsWith('tag:') && !n.tags.includes(jFilter.slice(4))) return false;
+  if (jFilter === 'ot' || jFilter === 'nt') { const l = byLesson[n.l]; if (!l || l.book.sec.t !== jFilter.toUpperCase()) return false; }
+  if (jFilter === 'none' && byLesson[n.l]) return false;
+  if (!jQuery) return true;
+  const l = byLesson[n.l];
+  return [n.t, n.b, n.tags.join(' '), l ? l.t + ' ' + l.book.n + ' ' + l.r : ''].join(' ').toLowerCase().includes(jQuery);
+}
+function jCard(n) {
+  const l = byLesson[n.l];
+  const snip = n.b.trim().replace(/\s+/g, ' ');
+  return `<a class="jcard" href="#journal-${n.id}">
+    <span class="jtop">${n.pin ? '<span class="jpin" title="Pinned">📌</span>' : ''}<b>${esc(jTitle(n))}</b><small>${jDate(n.c)}${n.u - n.c > 60000 ? ' · edited ' + jDate(n.u) : ''}</small></span>
+    ${l ? `<span class="jlesson" style="--c:${l.book.sec.c}">${esc(l.book.n)} · ${esc(l.t)}${l.adv ? ' · Advanced' : ''}</span>` : ''}
+    ${snip ? `<span class="jsnip">${esc(snip.length > 190 ? snip.slice(0, 190) + '…' : snip)}</span>` : ''}
+    ${n.tags.length ? `<span class="jtagline">${n.tags.map(t => `<i>${esc(t)}</i>`).join('')}</span>` : ''}</a>`;
+}
+function jListHTML() {
+  const list = J.notes.filter(jMatches);
+  if (!J.notes.length) return '';
+  if (!list.length) return `<p class="jnone">No entries match${jQuery ? ' “' + esc(jQuery) + '”' : ''}. <button class="linkish" id="jclear">Show all entries</button></p>`;
+  if (jSort === 'bible') {
+    const groups = new Map();
+    list.slice().sort((a, b) => (jOrder[a.l] ?? 1e9) - (jOrder[b.l] ?? 1e9) || a.c - b.c).forEach(n => {
+      const l = byLesson[n.l], k = l ? l.book.n : 'Not linked to a lesson';
+      if (!groups.has(k)) groups.set(k, {c:l ? l.book.sec.c : 'var(--soft)', id:l ? l.book.id : '', ns:[]});
+      groups.get(k).ns.push(n);
+    });
+    return [...groups].map(([k, g]) => `<div class="jgroup"><h3 style="--c:${g.c}">${esc(k)}<span>${g.ns.length}</span></h3><div class="jlist">${g.ns.map(jCard).join('')}</div></div>`).join('');
+  }
+  const by = jSort === 'old' ? (a, b) => a.c - b.c : jSort === 'edit' ? (a, b) => b.u - a.u : (a, b) => b.c - a.c;
+  const sorted = list.slice().sort((a, b) => (b.pin - a.pin) || by(a, b));
+  return `<div class="jlist">${sorted.map(jCard).join('')}</div>`;
+}
+function jFilters() {
+  const count = f => J.notes.filter(n => f(n)).length;
+  const tags = [...new Set([...JTAGS, ...J.notes.flatMap(n => n.tags)])].map(t => [t, count(n => n.tags.includes(t))]).filter(([, c]) => c);
+  const chips = [['all', 'All', J.notes.length], ['pinned', 'Pinned', count(n => n.pin)], ['ot', 'Old Testament', count(n => byLesson[n.l] && byLesson[n.l].book.sec.t === 'OT')], ['nt', 'New Testament', count(n => byLesson[n.l] && byLesson[n.l].book.sec.t === 'NT')], ['none', 'Not linked', count(n => !byLesson[n.l])], ...tags.map(([t, c]) => ['tag:' + t, t, c])];
+  return chips.filter(([k, , c]) => k === 'all' || c).map(([k, t, c]) => `<button class="chip" data-f="${esc(k)}" aria-pressed="${jFilter === k}">${esc(t)} <span>${c}</span></button>`).join('');
+}
+function viewJournal() {
+  if (jFilter !== 'all') { const q = jQuery; jQuery = ''; const any = J.notes.some(jMatches); jQuery = q; if (!any) jFilter = 'all'; }
+  const n = J.notes.length;
+  const books = new Set(J.notes.filter(x => byLesson[x.l]).map(x => byLesson[x.l].book.id)).size;
+  const days = new Set(J.notes.map(x => ymd(new Date(x.c)))).size;
+  const recent = Object.entries(S.done).filter(([k]) => LID.has(k)).sort((a, b) => (b[1].at > a[1].at ? 1 : b[1].at < a[1].at ? -1 : 0)).map(([k]) => byLesson[k]).filter(l => !jFor(l.id).length).slice(0, 3);
+  const suggest = recent.length ? `<div class="jsuggest"><p>Reflect on a lesson you finished:</p><div class="row" style="justify-content:flex-start">${recent.map(l => `<a class="btn ghost" href="#journal-new-${l.id}">${esc(l.t)}</a>`).join('')}</div></div>` : '';
+  return `<section class="band hero"><div class="wrap" style="display:block">
+      <h1>My journal</h1>
+      <p class="lead">A private place for your reflections, questions and prayers as you read. Link an entry to a lesson, tag it, pin the ones that matter most, and find any of them again later.</p>
+      <div class="stats jstats"><div><b>${n}</b><span>${n === 1 ? 'entry' : 'entries'}</span></div><div><b>${books}</b><span>books reflected on</span></div><div><b>${days}</b><span>${days === 1 ? 'day' : 'days'} of writing</span></div></div>
+      <p style="margin-top:18px"><a class="btn" href="#journal-new">New entry</a></p>
+    </div></section>
+    <section class="band"><div class="wrap jwrap">
+      ${suggest}
+      ${n ? `<div class="jtools">
+        <input class="search" id="jq" type="search" placeholder="Search your journal" aria-label="Search your journal" value="${esc(jQuery)}" autocomplete="off">
+        <label class="jsort">Sort <select id="jsort"><option value="new"${jSort === 'new' ? ' selected' : ''}>Newest first</option><option value="old"${jSort === 'old' ? ' selected' : ''}>Oldest first</option><option value="edit"${jSort === 'edit' ? ' selected' : ''}>Recently edited</option><option value="bible"${jSort === 'bible' ? ' selected' : ''}>By book of the Bible</option></select></label>
+      </div>
+      <div class="chips" id="jchips" role="group" aria-label="Show entries">${jFilters()}</div>
+      <div id="jlist">${jListHTML()}</div>`
+      : `<div class="jempty"><h2>Your journal is empty</h2><p>Start with what’s on your heart, or open any lesson and choose <b>Write a reflection</b>. Each entry can be linked to a lesson, so you can find your thoughts on every book later.</p><a class="btn" href="#journal-new">Write your first entry</a></div>`}
+      <div class="jfoot">
+        <p><b>Your journal is private.</b> ${ready ? 'It’s saved on this device and in your Claude account.' : 'It’s saved only in this browser on this device, and is never sent anywhere.'} Clearing your browser data erases it, so keep a backup.</p>
+        <div class="row" style="justify-content:flex-start">${n ? '<button class="btn ghost" id="jtxt">Download as text</button><button class="btn ghost" id="jbak">Download a backup</button>' : ''}<button class="btn ghost" id="jres">Restore from a backup</button><input type="file" id="jfile" accept=".json,application/json" hidden></div>
+      </div>
+    </div></section>`;
+}
+function viewJournalEdit(n) {
+  const saved = !!J.notes.find(x => x.id === n.id);
+  const opts = BOOKS.map(b => `<optgroup label="${esc(b.n)}">${[...b.l, ...b.al].map(x => `<option value="${x.id}"${x.id === n.l ? ' selected' : ''}>${esc(x.t)}${x.adv ? ' (Advanced)' : ''}</option>`).join('')}</optgroup>`).join('');
+  return `<section class="band"><div class="lesson jedit">
+    <a class="crumb" href="#journal">← My journal</a>
+    <p class="jmeta">${saved ? 'Started ' + jDate(n.c) : 'New entry'} <span id="jstatus" aria-live="polite"></span></p>
+    <label class="jlabel" for="jt">Title</label>
+    <input id="jt" class="jinput jtitle" value="${esc(n.t)}" placeholder="${esc(jTitle({...n, t:''}))}" maxlength="120" autocomplete="off">
+    <label class="jlabel" for="jl">Linked lesson</label>
+    <select id="jl" class="jinput"><option value="">Not linked to a lesson</option>${opts}</select>
+    <p class="jlinkinfo" id="jlinkinfo"></p>
+    <div class="jlabel" id="jtaglabel">Tags</div>
+    <div class="chips" id="jtags" role="group" aria-labelledby="jtaglabel"></div>
+    <form class="jaddtag" id="jaddtag"><input id="jnewtag" class="jinput" placeholder="Add your own tag" maxlength="30" aria-label="Add your own tag" autocomplete="off"><button class="btn ghost" type="submit">Add tag</button></form>
+    <div class="jlabel">Need a starting point? Tap a prompt to add it.</div>
+    <div class="jprompts" id="jprompts"></div>
+    <label class="jlabel" for="jb">Your reflection</label>
+    <textarea id="jb" class="jinput jbody" placeholder="Write freely. Your entry saves as you type.">${esc(n.b)}</textarea>
+    <div class="row jrow"><a class="btn blue" href="#journal">Done</a><button class="btn ghost" id="jpinbtn" aria-pressed="${!!n.pin}">${n.pin ? 'Pinned' : 'Pin to top'}</button><button class="btn ghost jdel" id="jdel"${saved ? '' : ' hidden'}>Delete entry</button></div>
+  </div></section>`;
+}
+function bindJournalEdit(n) {
+  const t = $('#jt'), b = $('#jb'), sel = $('#jl'), status = $('#jstatus');
+  const touch = () => {
+    n.u = Date.now();
+    if (!J.notes.includes(n) && !jEmpty(n)) { J.notes.push(n); jDraft = null; $('#jdel').hidden = false; }
+    status.textContent = 'Saving…';
+    clearTimeout(jTimer);
+    jTimer = setTimeout(() => { status.textContent = J.notes.includes(n) ? (jSave() ? 'Saved' : 'Couldn’t save: this browser’s storage is full') : ''; }, 400);
+  };
+  const grow = () => { b.style.height = 'auto'; b.style.height = Math.max(240, b.scrollHeight + 4) + 'px'; };
+  const linkInfo = () => {
+    const l = byLesson[n.l];
+    $('#jlinkinfo').innerHTML = l ? `${esc(l.book.n)} · ${esc(l.r)} · <a href="#lesson-${l.id}">Open the lesson</a> · <a href="${nrsvLink(l.r)}" target="_blank" rel="noopener">Read it in the NRSV</a>` : '';
+    t.placeholder = jTitle({...n, t:''});
+  };
+  const tags = () => {
+    const all = [...new Set([...JTAGS, ...J.notes.flatMap(x => x.tags), ...n.tags])];
+    $('#jtags').innerHTML = all.map(x => `<button type="button" class="chip" data-t="${esc(x)}" aria-pressed="${n.tags.includes(x)}">${esc(x)}</button>`).join('');
+    $('#jtags').querySelectorAll('.chip').forEach(c => c.onclick = () => {
+      const x = c.dataset.t;
+      n.tags = n.tags.includes(x) ? n.tags.filter(y => y !== x) : [...n.tags, x];
+      c.setAttribute('aria-pressed', String(n.tags.includes(x)));
+      touch();
+    });
+  };
+  const prompts = () => {
+    const l = byLesson[n.l];
+    const own = l ? [`What do you want to carry with you from “${l.t}”?`] : [];
+    const pick = [0, 1, 2].map(i => JPROMPTS[(jPromptAt + i) % JPROMPTS.length]);
+    $('#jprompts').innerHTML = [...own, ...pick].map(p => `<button type="button" class="jprompt">${esc(p)}</button>`).join('') + '<button type="button" class="linkish" id="jmore">Show other prompts</button>';
+    $('#jprompts').querySelectorAll('.jprompt').forEach(p => p.onclick = () => {
+      b.value = (b.value.trim() ? b.value.replace(/\s+$/, '') + '\n\n' : '') + p.textContent + '\n';
+      n.b = b.value; grow(); touch();
+      b.focus(); b.setSelectionRange(b.value.length, b.value.length);
+    });
+    $('#jmore').onclick = () => { jPromptAt = (jPromptAt + 3) % JPROMPTS.length; prompts(); $('#jmore').focus(); };
+  };
+  t.oninput = () => { n.t = t.value; touch(); };
+  b.oninput = () => { n.b = b.value; grow(); touch(); };
+  sel.onchange = () => { n.l = sel.value; linkInfo(); prompts(); touch(); };
+  $('#jaddtag').onsubmit = e => {
+    e.preventDefault();
+    const v = $('#jnewtag').value.trim().replace(/\s+/g, ' ');
+    if (!v) return;
+    const existing = [...JTAGS, ...J.notes.flatMap(x => x.tags)].find(x => x.toLowerCase() === v.toLowerCase()) || v;
+    if (!n.tags.includes(existing)) n.tags.push(existing);
+    $('#jnewtag').value = ''; tags(); touch();
+  };
+  $('#jpinbtn').onclick = () => { n.pin = !n.pin; $('#jpinbtn').setAttribute('aria-pressed', String(n.pin)); $('#jpinbtn').textContent = n.pin ? 'Pinned' : 'Pin to top'; touch(); };
+  $('#jdel').onclick = () => {
+    modal(`<h2 id="mtitle">Delete this entry?</h2><p>“${esc(jTitle(n))}” will be removed from your journal. This can’t be undone.</p><p><button class="btn" id="jyes">Delete entry</button></p>`);
+    $('#mclose').textContent = 'Keep it';
+    $('#jyes').onclick = () => { J.notes = J.notes.filter(x => x.id !== n.id); J.del[n.id] = Date.now(); jSave(); closeModal(); location.hash = '#journal'; };
+  };
+  linkInfo(); tags(); prompts(); grow();
+  if (!J.notes.includes(n)) (n.l ? b : t).focus();
+}
+function jDownload(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function jAsText() {
+  const ns = J.notes.slice().sort((a, b) => (jOrder[a.l] ?? 1e9) - (jOrder[b.l] ?? 1e9) || a.c - b.c);
+  return 'My Daily Bread journal\nDownloaded ' + jDate(Date.now()) + '\n\n' + ns.map(n => {
+    const l = byLesson[n.l];
+    return ['==== ' + jTitle(n) + (n.pin ? ' (pinned)' : ''), 'Written ' + jDate(n.c) + (n.u - n.c > 60000 ? ', edited ' + jDate(n.u) : ''),
+      l ? 'Lesson: ' + l.book.n + ' · ' + l.t + ' (' + l.r + ')' : '', n.tags.length ? 'Tags: ' + n.tags.join(', ') : '', '', n.b.trim()].filter((x, i) => x || i === 4).join('\n');
+  }).join('\n\n\n') + '\n';
+}
+function bindJournal() {
+  const redraw = () => { $('#jlist').innerHTML = jListHTML(); $('#jchips').innerHTML = jFilters(); wire(); };
+  const wire = () => {
+    document.querySelectorAll('#jchips .chip').forEach(c => c.onclick = () => { jFilter = c.dataset.f; redraw(); const f = document.querySelector(`#jchips .chip[data-f="${CSS.escape(jFilter)}"]`); if (f) f.focus(); });
+    const cl = $('#jclear'); if (cl) cl.onclick = () => { jFilter = 'all'; jQuery = ''; $('#jq').value = ''; redraw(); };
+  };
+  const q = $('#jq');
+  if (q) { q.oninput = () => { jQuery = q.value.trim().toLowerCase(); redraw(); }; wire(); }
+  const s = $('#jsort'); if (s) s.onchange = () => { jSort = s.value; redraw(); };
+  const stamp = ymd(new Date());
+  const tx = $('#jtxt'); if (tx) tx.onclick = () => jDownload('daily-bread-journal-' + stamp + '.txt', jAsText(), 'text/plain;charset=utf-8');
+  const bk = $('#jbak'); if (bk) bk.onclick = () => jDownload('daily-bread-journal-backup-' + stamp + '.json', JSON.stringify(J, null, 1), 'application/json');
+  const f = $('#jfile');
+  $('#jres').onclick = () => f.click();
+  f.onchange = () => {
+    const file = f.files[0]; if (!file) return;
+    file.text().then(txt => {
+      const d = JSON.parse(txt);
+      if (!d || !Array.isArray(d.notes)) throw new Error('bad');
+      const clean = d.notes.filter(n => n && typeof n.id === 'string' && typeof n.b === 'string').map(n => ({id:n.id, t:String(n.t || ''), b:n.b, l:byLesson[n.l] ? n.l : '', tags:Array.isArray(n.tags) ? n.tags.map(String).slice(0, 20) : [], pin:!!n.pin, c:+n.c || Date.now(), u:+n.u || Date.now()}));
+      const before = J.notes.length;
+      // A restored entry comes back even if it was deleted here earlier.
+      clean.forEach(n => { if (J.del[n.id]) { delete J.del[n.id]; n.u = Math.max(n.u, Date.now()); } });
+      J = jMerge(J, {notes:clean, del:{}}); jSave(); render(false);
+      modal(`<h2 id="mtitle">Backup restored</h2><p>${clean.length} ${clean.length === 1 ? 'entry was' : 'entries were'} in the backup. Your journal now has ${J.notes.length} (${J.notes.length - before} new).</p>`);
+    }).catch(() => modal('<h2 id="mtitle">That file didn’t work</h2><p>Choose a backup file downloaded from this journal. It ends in .json.</p>'));
+  };
 }
 
 /* ---------- activities ---------- */
@@ -589,6 +837,7 @@ function finishLesson(l, score) {
     <p>+${st * 10} points${prev && prev >= st ? ' (your best is kept)' : ''}</p>
     ${tlStop(l.id) && !prev ? `<p class="tlnote">You moved along the Bible timeline and unlocked a new card. <a href="#timeline-${l.id}">See your card</a></p>` : ''}
     <div class="row">${nx ? `<a class="btn" href="#lesson-${nx.id}">${nextInBook ? 'Next lesson' : 'Next book: ' + esc(nx.book.n)}</a>` : ''}
+    <a class="btn ghost" href="#journal-new-${l.id}">Write a reflection</a>
     <a class="btn ghost" href="#book-${b.id}">Back to ${esc(b.n)}</a><button class="btn ghost" id="again">Try again</button></div></div>`;
   $('#again').onclick = () => runActivity(el, l, s => finishLesson(l, s));
   el.scrollIntoView({block:'nearest', behavior:'smooth'});
@@ -722,7 +971,8 @@ const route = () => decodeURIComponent(location.hash.slice(1)) || 'home';
 let lastRoute = null;
 
 function render(scroll = true) {
-  const r = route(), app = $('#app');
+  let r = route(); const app = $('#app');
+  if (!r.startsWith('journal-n')) { jPrune(); jDraft = null; }
   let v = 'home', html;
   if (r.startsWith('book-') && byBook[r.slice(5)]) { html = viewBook(byBook[r.slice(5)]); v = 'home'; }
   else if (r.startsWith('lesson-') && byLesson[r.slice(7)]) { html = viewLesson(byLesson[r.slice(7)]); v = 'home'; }
@@ -730,6 +980,13 @@ function render(scroll = true) {
   else if (r.startsWith('game-') && byGame[r.slice(5)]) { html = viewGame(byGame[r.slice(5)]); v = 'arcade'; }
   else if (r === 'progress') { html = viewProgress(); v = 'progress'; }
   else if (r === 'timeline' || r.startsWith('timeline-')) { html = viewTimeline(); v = 'timeline'; }
+  else if (r === 'journal-new' || r.startsWith('journal-new-')) {
+    jDraft = jNewNote(r.slice(12));
+    history.replaceState(null, '', '#journal-' + jDraft.id); r = route();
+    html = viewJournalEdit(jDraft); v = 'journal';
+  }
+  else if (r.startsWith('journal-') && jGet(r.slice(8))) { html = viewJournalEdit(jGet(r.slice(8))); v = 'journal'; }
+  else if (r.startsWith('journal')) { html = viewJournal(); v = 'journal'; }
   else html = viewHome();
   if (r !== lastRoute) { ttsStop(); track('view'); }
   app.innerHTML = html;
@@ -755,10 +1012,12 @@ function bind(r) {
     ttsButton();
   }
   if (r.startsWith('game-')) { const g = byGame[r.slice(5)]; if (g) playGame(g); }
+  if (r.startsWith('journal-') && jGet(r.slice(8))) bindJournalEdit(jGet(r.slice(8)));
+  else if (r.startsWith('journal')) bindJournal();
   if (r === 'timeline' || r.startsWith('timeline-')) bindTimeline(r);
   else if (roadObs) { roadObs.disconnect(); roadObs = null; }
   if (r === 'progress') $('#reset').onclick = () => {
-    modal(`<h2 id="mtitle">Reset all progress?</h2><p>This clears every lesson, star, seal and streak${ready ? ' on this device and in your account' : ' on this device'}. It cannot be undone.</p><p><button class="btn" id="yesreset">Yes, reset everything</button></p>`);
+    modal(`<h2 id="mtitle">Reset all progress?</h2><p>This clears every lesson, star, seal and streak${ready ? ' on this device and in your account' : ' on this device'}. It cannot be undone. Your journal entries are kept.</p><p><button class="btn" id="yesreset">Yes, reset everything</button></p>`);
     $('#mclose').textContent = 'Keep my progress';
     $('#yesreset').onclick = () => { track('reset', {lessons_done: Object.keys(S.done).length}); S = blank(); save(); closeModal(); render(false); };
   };
