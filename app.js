@@ -391,6 +391,106 @@ function viewProgress() {
   </div></section>`;
 }
 
+/* ---------- Bible timeline ---------- */
+const TLD = window.TL || {ERAS:[], STOPS:[], art:() => ''};
+const TSTOPS = TLD.STOPS.filter(s => byLesson[s.id]);
+const byEra = Object.fromEntries(TLD.ERAS.map(e => [e.id, e]));
+const tlStop = id => TSTOPS.find(s => s.id === id);
+const tlHere = () => { const i = TSTOPS.findIndex(s => !isDone(s.id)); return i < 0 ? TSTOPS.length : i; };
+
+function viewTimeline() {
+  const n = TSTOPS.filter(s => isDone(s.id)).length, here = tlHere(), all = TSTOPS.length;
+  let lastEra = null, side = 0;
+  const rows = TSTOPS.map((s, i) => {
+    const l = byLesson[s.id], e = byEra[s.e], done = isDone(s.id);
+    let head = '';
+    if (s.e !== lastEra) { lastEra = s.e; head = `<div class="era" style="--c:${e.c}"><h2>${esc(e.n)}</h2>${e.d ? `<span>${esc(e.d)}</span>` : ''}</div>`; }
+    const lr = side++ % 2 ? 'R' : 'L';
+    const state = done ? 'done' : i === here ? 'next' : 'locked';
+    const label = done ? `${esc(s.w)}` : `${esc(s.w)} (locked)`;
+    const pic = TLD.art(s, e.c, label);
+    const card = done
+      ? `<div class="card3d"><div class="inner">
+          <button class="face front" aria-expanded="false" aria-label="${esc(s.w)}, ${esc(l.t)}. Flip the card to read a recap.">
+            <span class="portrait">${pic}</span>
+            <span class="ft"><small>Stop ${i + 1} · ${esc(e.n)}</small><b>${esc(s.w)}</b><span>${esc(l.t)} · ${esc(l.r)}</span><em>Tap to flip ↻</em></span>
+          </button>
+          <div class="face back" inert><small>${esc(l.t)}</small><p>${esc(s.v)}</p>
+            <span class="bk"><a href="#lesson-${s.id}">Read it again</a><button class="turn" type="button">Flip back ↻</button></span></div>
+        </div></div>`
+      : `<a class="card3d lockedcard" href="#lesson-${s.id}" aria-label="Stop ${i + 1}, ${esc(s.w)}: locked. Open the lesson ${esc(l.t)}.">
+          <span class="face front"><span class="portrait">${pic}<i class="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5" fill="currentColor"/><path d="M8 10V7.5a4 4 0 018 0V10" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></i></span>
+          <span class="ft"><small>Stop ${i + 1} · ${esc(e.n)}</small><b>${esc(s.w)}</b><span>${esc(l.t)} · ${esc(l.r)}</span><em>${i === here ? 'Your next stop: start this story →' : 'Finish this story to unlock its card →'}</em></span></span></a>`;
+    const pin = `<span class="pin" aria-hidden="true">${done ? ICON.check : i + 1}</span>${i === here ? '<span class="you" aria-hidden="true">You are here</span>' : ''}`;
+    return `${head}<div class="stop ${lr} ${state}" id="stop-${s.id}" style="--c:${e.c}">${pin}${card}</div>`;
+  }).join('');
+  const end = `<div class="era finish" style="--c:#e3a81b"><h2>${n === all ? 'Journey complete!' : 'The journey continues'}</h2><span>${n === all ? 'You’ve unlocked every card on the timeline.' : 'Finish more stories to move along the road.'}</span></div>`;
+  return `<section class="band hero"><div class="wrap" style="display:block">
+      <h1>Bible timeline</h1>
+      <p class="lead">Walk the Bible’s story from creation to the early church. Each stop is a story lesson: finish it to move along the road and unlock a card you can flip for a quick recap.</p>
+      <div class="tlprog"><b>${n}</b> of ${all} stops reached<span class="bar" style="--p:${n / all * 100}%"><i></i></span></div>
+      ${here < all ? `<button class="btn" id="tljump">Jump to my spot</button>` : ''}
+    </div></section>
+    <section class="band"><div class="tl" id="tl"><svg class="road" id="road" aria-hidden="true"></svg>
+      <div class="era start" style="--c:#1f6f5c"><h2>Start</h2><span>${n ? 'Keep going!' : 'Your journey begins here'}</span></div>
+      ${rows}${end}</div>
+      <p class="tlfoot">Dates are approximate. Scholars place many of these events differently, and the earliest stories come before recorded history.</p></section>`;
+}
+
+function drawRoad() {
+  const tl = $('#tl'), svg = $('#road');
+  if (!tl || !svg) return;
+  const box = tl.getBoundingClientRect();
+  const pt = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; };
+  const pins = [...tl.querySelectorAll('.pin')];
+  if (!pins.length) return;
+  const start = tl.querySelector('.era.start'), fin = tl.querySelector('.era.finish');
+  const P = [pt(start), ...pins.map(pt), pt(fin)];
+  const curve = ps => {
+    let d = `M${ps[0][0].toFixed(1)} ${ps[0][1].toFixed(1)}`;
+    for (let i = 0; i < ps.length - 1; i++) {
+      const p0 = ps[i - 1] || ps[i], p1 = ps[i], p2 = ps[i + 1], p3 = ps[i + 2] || p2;
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      d += `C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+    }
+    return d;
+  };
+  const all = curve(P), here = tlHere();
+  const walked = here > 0 ? curve(P.slice(0, here + 2 > P.length ? P.length : here + 2)) : '';
+  svg.setAttribute('viewBox', `0 0 ${box.width.toFixed(0)} ${box.height.toFixed(0)}`);
+  svg.innerHTML = `<path d="${all}" class="r-edge"/><path d="${all}" class="r-base"/>${walked ? `<path d="${walked}" class="r-walk"/>` : ''}<path d="${all}" class="r-dash"/>`;
+}
+let roadObs = null;
+function bindTimeline(r) {
+  if (roadObs) { roadObs.disconnect(); roadObs = null; }
+  const tl = $('#tl'); if (!tl) return;
+  tl.querySelectorAll('.card3d:not(.lockedcard)').forEach(c => {
+    const front = c.querySelector('.front'), back = c.querySelector('.back');
+    const flip = on => {
+      c.classList.toggle('flipped', on);
+      front.setAttribute('aria-expanded', String(on));
+      front.inert = on; back.inert = !on;
+      (on ? back.querySelector('.turn') : front).focus({preventScroll:true});
+    };
+    front.onclick = () => flip(true);
+    back.querySelector('.turn').onclick = () => flip(false);
+  });
+  const jump = $('#tljump');
+  if (jump) jump.onclick = () => { const s = tl.querySelector('.stop.next'); if (s) { s.scrollIntoView({block:'center', behavior:'smooth'}); const a = s.querySelector('a'); if (a) a.focus({preventScroll:true}); } };
+  drawRoad();
+  if ('ResizeObserver' in window) { roadObs = new ResizeObserver(() => drawRoad()); roadObs.observe(tl); }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawRoad);
+  const id = r.startsWith('timeline-') ? r.slice(9) : null;
+  if (id) {
+    const s = document.getElementById('stop-' + id);
+    if (s) setTimeout(() => {
+      s.scrollIntoView({block:'center'});
+      const f = s.querySelector('.card3d:not(.lockedcard) .front');
+      if (f) setTimeout(() => f.click(), 350);
+    }, 60);
+  }
+}
+
 /* ---------- activities ---------- */
 const progLine = (i, n) => `<div class="progressline" aria-hidden="true">${Array.from({length:n}, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
 
@@ -487,6 +587,7 @@ function finishLesson(l, score) {
   const el = $('#act');
   el.innerHTML = `<div class="result"><h2>${st === 3 ? 'Wonderful!' : st === 2 ? 'Well done!' : 'Lesson complete'}</h2>${stars(st)}
     <p>+${st * 10} points${prev && prev >= st ? ' (your best is kept)' : ''}</p>
+    ${tlStop(l.id) && !prev ? `<p class="tlnote">You moved along the Bible timeline and unlocked a new card. <a href="#timeline-${l.id}">See your card</a></p>` : ''}
     <div class="row">${nx ? `<a class="btn" href="#lesson-${nx.id}">${nextInBook ? 'Next lesson' : 'Next book: ' + esc(nx.book.n)}</a>` : ''}
     <a class="btn ghost" href="#book-${b.id}">Back to ${esc(b.n)}</a><button class="btn ghost" id="again">Try again</button></div></div>`;
   $('#again').onclick = () => runActivity(el, l, s => finishLesson(l, s));
@@ -628,6 +729,7 @@ function render(scroll = true) {
   else if (r === 'arcade') { html = viewArcade(); v = 'arcade'; }
   else if (r.startsWith('game-') && byGame[r.slice(5)]) { html = viewGame(byGame[r.slice(5)]); v = 'arcade'; }
   else if (r === 'progress') { html = viewProgress(); v = 'progress'; }
+  else if (r === 'timeline' || r.startsWith('timeline-')) { html = viewTimeline(); v = 'timeline'; }
   else html = viewHome();
   if (r !== lastRoute) { ttsStop(); track('view'); }
   app.innerHTML = html;
@@ -653,6 +755,8 @@ function bind(r) {
     ttsButton();
   }
   if (r.startsWith('game-')) { const g = byGame[r.slice(5)]; if (g) playGame(g); }
+  if (r === 'timeline' || r.startsWith('timeline-')) bindTimeline(r);
+  else if (roadObs) { roadObs.disconnect(); roadObs = null; }
   if (r === 'progress') $('#reset').onclick = () => {
     modal(`<h2 id="mtitle">Reset all progress?</h2><p>This clears every lesson, star, seal and streak${ready ? ' on this device and in your account' : ' on this device'}. It cannot be undone.</p><p><button class="btn" id="yesreset">Yes, reset everything</button></p>`);
     $('#mclose').textContent = 'Keep my progress';
