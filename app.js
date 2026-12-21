@@ -613,7 +613,7 @@ function viewJournal() {
       <div id="jlist">${jListHTML()}</div>`
       : `<div class="jempty"><h2>Your journal is empty</h2><p>Start with what’s on your heart, or open any lesson and choose <b>Write a reflection</b>. Each entry can be linked to a lesson, so you can find your thoughts on every book later.</p><a class="btn" href="#journal-new">Write your first entry</a></div>`}
       <div class="jfoot">
-        <p><b>Your journal is private.</b> ${ready ? 'It’s saved on this device and in your Claude account.' : 'It’s saved only in this browser on this device, and is never sent anywhere.'} Clearing your browser data erases it, so keep a backup.</p>
+        <p><b>Your journal is private.</b> ${ready ? 'It’s saved on this device.' : 'It’s saved only in this browser on this device, and is never sent anywhere.'} Clearing your browser data erases it, so keep a backup.</p>
         <div class="row" style="justify-content:flex-start">${n ? '<button class="btn ghost" id="jtxt">Download as text</button><button class="btn ghost" id="jbak">Download a backup</button>' : ''}<button class="btn ghost" id="jres">Restore from a backup</button><input type="file" id="jfile" accept=".json,application/json" hidden></div>
       </div>
     </div></section>`;
